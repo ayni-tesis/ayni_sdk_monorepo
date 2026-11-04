@@ -31,6 +31,12 @@ Preparar la aplicación de validación con la versión mejorada, escenarios equi
 
 Publicar una versión identificable del SDK y distribuir una versión de la app de validación que la use, tras pruebas y verificación de artefactos. Registrar versión, procedencia y hashes. La modalidad y destino de publicación deben seguir los mecanismos de distribución existentes y la autorización del proyecto. La tanda formal requiere teléfonos físicos y recursos publicados; no sustituirlos con emulador ni declarar completadas mediciones inexistentes.
 
+## Capstone, paper y resultados
+
+Actualizar el Capstone y el paper durante el trabajo en las partes sustentadas por evidencia existente: contexto, arquitectura, método de comparación, funcionalidad y limitaciones verificadas. Identificar las versiones vigentes de ambos documentos y preservar su formato, referencias y resultados históricos. No anticipar cifras ni presentar cambios planeados como implementados. La selección de los documentos definitivos se basa en su estado actual y procedencia, sin sobrescribir versiones inciertas.
+
+Esperar la nueva tanda de teléfonos para incorporar sus resultados, tablas y gráficos; mantener los datos fuente y scripts de análisis para reproducirlos, explicitar muestras y limitaciones y reflejar también resultados desfavorables. Tras las corridas, alinear ambos documentos con la versión publicada, resultados verificables y evidencia de LOC y privacidad, y revisar consistencia, referencias y presentación visual.
+
 ## Límites y criterios de aceptación
 
 - Se identifican y miden los principales costes y se comparan antes/después en condiciones documentadas; si no se supera al control, se informa el resultado.
@@ -38,6 +44,6 @@ Publicar una versión identificable del SDK y distribuir una versión de la app 
 - El LOC es reproducible, tiene alcance explícito e incluye por separado el cambio de workflow; no se usa como único indicador de productividad.
 - Se mantiene la compatibilidad funcional y las garantías de seguridad, integridad y privacidad, con pruebas apropiadas.
 - La versión publicada y la app de validación son trazables; se conservan los datos fuente de la nueva tanda y se informa cualquier limitación o resultado negativo.
-- No se modifica el texto de la tesis ni se afirma cumplimiento normativo como consecuencia automática del código o de las pruebas.
+- El Capstone y el paper reflejan las pruebas realizadas y sus límites; no se inventan cifras ni se afirma cumplimiento normativo como consecuencia automática del código o de las pruebas.
 
 Las decisiones de instrumentación, selección exacta de dispositivos, análisis estadístico, criterios de paridad y controles equivalentes se concretarán en el plan tras revisar los recursos disponibles y el protocolo de tesis; se declararán antes de la tanda formal.
