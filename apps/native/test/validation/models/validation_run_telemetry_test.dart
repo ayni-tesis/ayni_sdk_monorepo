@@ -57,6 +57,14 @@ void main() {
       batteryTempTenthsCAfter: -2,
     );
     expect(ValidationRunTelemetry.fromJson(subZero.toJson()), subZero);
+
+    final legacy = ValidationRunTelemetry.fromJson({
+      'cpuTimeMs': 7,
+      'maxRssBytes': 2048,
+    });
+    expect(legacy.processPeakRssBytes, 2048);
+    expect(legacy.toJson(), {'cpuTimeMs': 7, 'processPeakRssBytes': 2048});
+
     expect(
       () => ValidationRunTelemetry(nativeHeapBytesAfter: -10),
       throwsFormatException,

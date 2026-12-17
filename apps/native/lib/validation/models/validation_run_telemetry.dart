@@ -131,6 +131,7 @@ class ValidationRunTelemetry {
     'rssBytesBefore',
     'rssBytesAfter',
     'processPeakRssBytes',
+    'maxRssBytes',
     'nativeHeapBytesBefore',
     'nativeHeapBytesAfter',
     'thermalStatusBefore',
@@ -182,7 +183,9 @@ class ValidationRunTelemetry {
       cpuTimeMs: _optionalInt(json, 'cpuTimeMs'),
       rssBytesBefore: _optionalInt(json, 'rssBytesBefore'),
       rssBytesAfter: _optionalInt(json, 'rssBytesAfter'),
-      processPeakRssBytes: _optionalInt(json, 'processPeakRssBytes'),
+      processPeakRssBytes:
+          _optionalInt(json, 'processPeakRssBytes') ??
+          _optionalInt(json, 'maxRssBytes'),
       nativeHeapBytesBefore: _optionalInt(json, 'nativeHeapBytesBefore'),
       nativeHeapBytesAfter: _optionalInt(json, 'nativeHeapBytesAfter'),
       thermalStatusBefore: _optionalInt(json, 'thermalStatusBefore'),
