@@ -10,7 +10,9 @@ import 'package:better_fullstack_app/validation/execution/validation_segmentatio
 import 'package:better_fullstack_app/validation/models/experiment_plan.dart';
 import 'package:better_fullstack_app/validation/models/validation_run_record.dart';
 import 'package:better_fullstack_app/validation/models/validation_run_metadata.dart';
+import 'package:better_fullstack_app/validation/models/validation_run_telemetry.dart';
 import 'package:better_fullstack_app/validation/storage/validation_jsonl_store.dart';
+import 'package:better_fullstack_app/validation/validation_telemetry_sampler.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -774,6 +776,121 @@ void main() {
       );
     });
   });
+
+  group('telemetry capture', () {
+    test(
+      'records telemetry in JSONL for full phase (quickRun=false)',
+      () async {
+        final store = ValidationJsonlStore(
+          File(
+            '${directory.path}${Platform.pathSeparator}telemetry-full.jsonl',
+          ),
+        );
+        final sampler = _SequenceTelemetrySampler();
+        final controller = ValidationBatchController(
+          store: store,
+          metadata: _metadata,
+          telemetrySampler: sampler,
+        );
+
+        final summary = await controller.runPhase(
+          plan: plan,
+          pairRunId: 'pair-telemetry-full',
+          runner: _FakeRunner(),
+          dataset: dataset,
+          scenarioId: 'PERF-02-WARMUP',
+          phase: ValidationPhase.warmup,
+          isCancelled: () async => false,
+          onRecord: (_) {},
+        );
+
+        final records = await store.readAll();
+        expect(records, hasLength(summary.attempted));
+        expect(sampler.calls, summary.attempted * 2);
+        for (final record in records) {
+          expect(record.telemetry, isNotNull);
+          expect(record.telemetry!.cpuTimeMs, 15);
+          expect(record.telemetry!.rssBytesBefore, isPositive);
+          expect(record.telemetry!.rssBytesAfter, isPositive);
+          expect(record.telemetry!.thermalStatusBefore, 0);
+          expect(record.telemetry!.thermalStatusAfter, 1);
+        }
+        expect(await store.file.readAsString(), contains('"telemetry":'));
+      },
+    );
+
+    test(
+      'records telemetry in JSONL for suite with quickRun=true',
+      () async {
+        final suitePlan = await _segmentationPlan(dataset);
+        final store = ValidationJsonlStore(
+          File(
+            '${directory.path}${Platform.pathSeparator}telemetry-quick.jsonl',
+          ),
+        );
+        final sampler = _SequenceTelemetrySampler();
+        final controller = ValidationBatchController(
+          store: store,
+          metadata: _metadata,
+          telemetrySampler: sampler,
+        );
+
+        final summary = await controller.runSuite(
+          plan: suitePlan,
+          pairRunId: 'pair-telemetry-quick',
+          datasetsByProfileId: {'SEG-01': dataset},
+          runnersByProfileId: {
+            'SEG-01': {
+              ValidationCondition.control: _SegmentationRunner(
+                ValidationCondition.control,
+                segmentation: false,
+              ),
+              ValidationCondition.treatment: _SegmentationRunner(
+                ValidationCondition.treatment,
+                segmentation: false,
+              ),
+            },
+          },
+          conditions: const [
+            ValidationCondition.control,
+            ValidationCondition.treatment,
+          ],
+          quickRun: true,
+          captureTrace: false,
+          isCancelled: () async => false,
+          onRecord: (_) {},
+          onProgress: (_) {},
+        );
+
+        final records = await store.readAll();
+        expect(records, hasLength(summary.attempted));
+        expect(sampler.calls, summary.attempted * 2);
+        for (final record in records) {
+          expect(record.telemetry, isNotNull);
+          expect(record.telemetry!.cpuTimeMs, 15);
+          expect(record.telemetry!.rssBytesBefore, isPositive);
+          expect(record.telemetry!.rssBytesAfter, isPositive);
+          expect(record.telemetry!.thermalStatusBefore, 0);
+          expect(record.telemetry!.thermalStatusAfter, 1);
+        }
+        expect(await store.file.readAsString(), contains('"telemetry":'));
+      },
+    );
+
+    test(
+      'PlatformValidationTelemetrySampler falls back to Dart RSS when MethodChannel is missing',
+      () async {
+        const sampler = PlatformValidationTelemetrySampler();
+        final snapshot = await sampler.sample();
+
+        expect(snapshot, isNotNull);
+        expect(snapshot!.rssBytes, isNonNegative);
+        expect(snapshot.maxRssBytes, isNonNegative);
+        expect(snapshot.cpuTimeMs, isNull);
+        expect(snapshot.nativeHeapBytes, isNull);
+      },
+    );
+  });
 }
 
 const _metadata = ValidationRunMetadata(
@@ -1190,4 +1307,26 @@ Future<ExperimentPlan> _segmentationPlan(VerifiedDataset dataset) async {
     }
   }
   return ExperimentPlan.fromJson(raw);
+}
+
+class _SequenceTelemetrySampler implements ValidationTelemetrySampler {
+  int calls = 0;
+
+  @override
+  Future<ValidationTelemetrySnapshot?> sample() async {
+    final isAfter = calls.isOdd;
+    final pairIndex = calls ~/ 2;
+    calls++;
+    return ValidationTelemetrySnapshot(
+      cpuTimeMs: pairIndex * 100 + (isAfter ? 15 : 0),
+      rssBytes: isAfter ? 2048 : 1024,
+      maxRssBytes: 4096,
+      nativeHeapBytes: isAfter ? 600 : 500,
+      thermalStatus: isAfter ? 1 : 0,
+      batteryTempTenthsC: 310,
+      batteryChargeMicroAh: 2000000,
+      batteryVoltageMv: 4100,
+      batteryPlugged: 0,
+    );
+  }
 }

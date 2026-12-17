@@ -6,6 +6,7 @@ import 'package:better_fullstack_app/validation/execution/validation_segmentatio
 import 'package:better_fullstack_app/validation/models/experiment_plan.dart';
 import 'package:better_fullstack_app/validation/models/validation_run_record.dart';
 import 'package:better_fullstack_app/validation/models/validation_run_metadata.dart';
+import 'package:better_fullstack_app/validation/models/validation_run_telemetry.dart';
 import 'package:better_fullstack_app/validation/storage/validation_jsonl_store.dart';
 import 'package:better_fullstack_app/validation/storage/validation_jsonl_exporter.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -320,6 +321,44 @@ void main() {
 
     expect(() => ValidationRunRecord.fromJson(row), throwsFormatException);
   });
+
+  test('round-trips telemetry and preserves compatibility without it', () async {
+    final telemetry = ValidationRunTelemetry(
+      cpuTimeMs: 18,
+      rssBytesBefore: 4096,
+      rssBytesAfter: 4608,
+      maxRssBytes: 5120,
+      thermalStatusBefore: 0,
+      thermalStatusAfter: 1,
+    );
+    final withTelemetry = _record(1, telemetry: telemetry);
+    final withoutTelemetry = _record(2);
+
+    await ValidationJsonlStore(file).append(withTelemetry);
+    await ValidationJsonlStore(file).append(withoutTelemetry);
+
+    final loaded = await ValidationJsonlStore(file).readAll();
+    expect(loaded, hasLength(2));
+    expect(loaded.first.telemetry, telemetry);
+    expect(loaded.first.toJson(), withTelemetry.toJson());
+    expect(loaded.last.telemetry, isNull);
+    expect(loaded.last.toJson(), isNot(contains('telemetry')));
+  });
+
+  test('rejects invalid or explicitly null telemetry in JSON', () {
+    final badTelemetry = _record(1).toJson()
+      ..['telemetry'] = {'cpuTimeMs': -1};
+    expect(
+      () => ValidationRunRecord.fromJson(badTelemetry),
+      throwsFormatException,
+    );
+
+    final nullTelemetry = _record(1).toJson()..['telemetry'] = null;
+    expect(
+      () => ValidationRunRecord.fromJson(nullTelemetry),
+      throwsFormatException,
+    );
+  });
 }
 
 class _FakeShare implements ValidationFileShare {
@@ -335,6 +374,7 @@ ValidationRunRecord _record(
   List<ValidationRunModelArtifact> modelArtifacts = const [],
   SegmentationAgreement? segmentationAgreement,
   String? segmentationAgreementUnavailable,
+  ValidationRunTelemetry? telemetry,
 }) => ValidationRunRecord(
   pairRunId: 'pair-1',
   repetition: repetition,
@@ -369,6 +409,7 @@ ValidationRunRecord _record(
   tracePersistenceFailed: tracePersistenceFailed,
   segmentationAgreement: segmentationAgreement,
   segmentationAgreementUnavailable: segmentationAgreementUnavailable,
+  telemetry: telemetry,
 );
 
 ValidationRunRecord _treatmentRecord({
