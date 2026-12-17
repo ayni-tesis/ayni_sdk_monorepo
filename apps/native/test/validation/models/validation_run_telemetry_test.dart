@@ -7,7 +7,7 @@ void main() {
       cpuTimeMs: 42,
       rssBytesBefore: 1000,
       rssBytesAfter: 1200,
-      maxRssBytes: 1500,
+      processPeakRssBytes: 1500,
       nativeHeapBytesBefore: 400,
       nativeHeapBytesAfter: 450,
       thermalStatusBefore: 0,
@@ -52,10 +52,11 @@ void main() {
       () => ValidationRunTelemetry.fromJson({'cpuTimeMs': -1}),
       throwsFormatException,
     );
-    expect(
-      () => ValidationRunTelemetry.fromJson({'batteryTempTenthsCBefore': -5}),
-      throwsFormatException,
+    final subZero = ValidationRunTelemetry(
+      batteryTempTenthsCBefore: -5,
+      batteryTempTenthsCAfter: -2,
     );
+    expect(ValidationRunTelemetry.fromJson(subZero.toJson()), subZero);
     expect(
       () => ValidationRunTelemetry(nativeHeapBytesAfter: -10),
       throwsFormatException,
@@ -67,11 +68,11 @@ void main() {
       expect(ValidationRunTelemetry.fromSnapshots(null, null), isNull);
     });
 
-    test('computes cpuTimeMs delta and maxRssBytes across snapshots', () {
+    test('computes cpuTimeMs delta and processPeakRssBytes across snapshots', () {
       const before = ValidationTelemetrySnapshot(
         cpuTimeMs: 100,
         rssBytes: 2000,
-        maxRssBytes: 2500,
+        processPeakRssBytes: 2500,
         nativeHeapBytes: 500,
         thermalStatus: 0,
         batteryTempTenthsC: 300,
@@ -82,7 +83,7 @@ void main() {
       const after = ValidationTelemetrySnapshot(
         cpuTimeMs: 135,
         rssBytes: 2300,
-        maxRssBytes: 2400,
+        processPeakRssBytes: 2400,
         nativeHeapBytes: 620,
         thermalStatus: 1,
         batteryTempTenthsC: 305,
@@ -95,7 +96,7 @@ void main() {
       expect(telemetry.cpuTimeMs, 35);
       expect(telemetry.rssBytesBefore, 2000);
       expect(telemetry.rssBytesAfter, 2300);
-      expect(telemetry.maxRssBytes, 2500);
+      expect(telemetry.processPeakRssBytes, 2500);
       expect(telemetry.nativeHeapBytesBefore, 500);
       expect(telemetry.nativeHeapBytesAfter, 620);
       expect(telemetry.thermalStatusBefore, 0);

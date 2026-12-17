@@ -110,9 +110,13 @@ class MainActivity : FlutterActivity() {
 
     private fun sampleTelemetry(): Map<String, Any?> {
         val batteryIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val batteryTempTenthsC = batteryIntent
-            ?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1)
-            ?.takeIf { it >= 0 }
+        val batteryTempTenthsC = if (batteryIntent != null &&
+            batteryIntent.hasExtra(BatteryManager.EXTRA_TEMPERATURE)
+        ) {
+            batteryIntent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
+        } else {
+            null
+        }
         val batteryVoltageMv = batteryIntent
             ?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)
             ?.takeIf { it > 0 }

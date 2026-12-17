@@ -4,7 +4,7 @@ class ValidationTelemetrySnapshot {
   const ValidationTelemetrySnapshot({
     this.cpuTimeMs,
     this.rssBytes,
-    this.maxRssBytes,
+    this.processPeakRssBytes,
     this.nativeHeapBytes,
     this.thermalStatus,
     this.batteryTempTenthsC,
@@ -15,7 +15,9 @@ class ValidationTelemetrySnapshot {
 
   final int? cpuTimeMs;
   final int? rssBytes;
-  final int? maxRssBytes;
+
+  /// Cumulative OS process high-water mark (`ProcessInfo.maxRss`), not attempt-local.
+  final int? processPeakRssBytes;
   final int? nativeHeapBytes;
   final int? thermalStatus;
   final int? batteryTempTenthsC;
@@ -29,7 +31,7 @@ class ValidationRunTelemetry {
     this.cpuTimeMs,
     this.rssBytesBefore,
     this.rssBytesAfter,
-    this.maxRssBytes,
+    this.processPeakRssBytes,
     this.nativeHeapBytesBefore,
     this.nativeHeapBytesAfter,
     this.thermalStatusBefore,
@@ -46,13 +48,11 @@ class ValidationRunTelemetry {
     _requireNonNegative(cpuTimeMs, 'cpuTimeMs');
     _requireNonNegative(rssBytesBefore, 'rssBytesBefore');
     _requireNonNegative(rssBytesAfter, 'rssBytesAfter');
-    _requireNonNegative(maxRssBytes, 'maxRssBytes');
+    _requireNonNegative(processPeakRssBytes, 'processPeakRssBytes');
     _requireNonNegative(nativeHeapBytesBefore, 'nativeHeapBytesBefore');
     _requireNonNegative(nativeHeapBytesAfter, 'nativeHeapBytesAfter');
     _requireNonNegative(thermalStatusBefore, 'thermalStatusBefore');
     _requireNonNegative(thermalStatusAfter, 'thermalStatusAfter');
-    _requireNonNegative(batteryTempTenthsCBefore, 'batteryTempTenthsCBefore');
-    _requireNonNegative(batteryTempTenthsCAfter, 'batteryTempTenthsCAfter');
     _requireNonNegative(
       batteryChargeMicroAhBefore,
       'batteryChargeMicroAhBefore',
@@ -78,7 +78,10 @@ class ValidationRunTelemetry {
             after!.cpuTimeMs! >= before!.cpuTimeMs!
         ? after.cpuTimeMs! - before.cpuTimeMs!
         : null;
-    final maxRssBytes = switch ((before?.maxRssBytes, after?.maxRssBytes)) {
+    final processPeakRssBytes = switch ((
+      before?.processPeakRssBytes,
+      after?.processPeakRssBytes,
+    )) {
       (final int b, final int a) => math.max(b, a),
       (final int b, null) => b,
       (null, final int a) => a,
@@ -88,7 +91,7 @@ class ValidationRunTelemetry {
       cpuTimeMs: cpuTimeMs,
       rssBytesBefore: before?.rssBytes,
       rssBytesAfter: after?.rssBytes,
-      maxRssBytes: maxRssBytes,
+      processPeakRssBytes: processPeakRssBytes,
       nativeHeapBytesBefore: before?.nativeHeapBytes,
       nativeHeapBytesAfter: after?.nativeHeapBytes,
       thermalStatusBefore: before?.thermalStatus,
@@ -107,7 +110,9 @@ class ValidationRunTelemetry {
   final int? cpuTimeMs;
   final int? rssBytesBefore;
   final int? rssBytesAfter;
-  final int? maxRssBytes;
+
+  /// Cumulative OS process high-water mark (`ProcessInfo.maxRss`), not attempt-local.
+  final int? processPeakRssBytes;
   final int? nativeHeapBytesBefore;
   final int? nativeHeapBytesAfter;
   final int? thermalStatusBefore;
@@ -125,7 +130,7 @@ class ValidationRunTelemetry {
     'cpuTimeMs',
     'rssBytesBefore',
     'rssBytesAfter',
-    'maxRssBytes',
+    'processPeakRssBytes',
     'nativeHeapBytesBefore',
     'nativeHeapBytesAfter',
     'thermalStatusBefore',
@@ -144,7 +149,8 @@ class ValidationRunTelemetry {
     if (cpuTimeMs != null) 'cpuTimeMs': cpuTimeMs,
     if (rssBytesBefore != null) 'rssBytesBefore': rssBytesBefore,
     if (rssBytesAfter != null) 'rssBytesAfter': rssBytesAfter,
-    if (maxRssBytes != null) 'maxRssBytes': maxRssBytes,
+    if (processPeakRssBytes != null)
+      'processPeakRssBytes': processPeakRssBytes,
     if (nativeHeapBytesBefore != null)
       'nativeHeapBytesBefore': nativeHeapBytesBefore,
     if (nativeHeapBytesAfter != null)
@@ -176,7 +182,7 @@ class ValidationRunTelemetry {
       cpuTimeMs: _optionalInt(json, 'cpuTimeMs'),
       rssBytesBefore: _optionalInt(json, 'rssBytesBefore'),
       rssBytesAfter: _optionalInt(json, 'rssBytesAfter'),
-      maxRssBytes: _optionalInt(json, 'maxRssBytes'),
+      processPeakRssBytes: _optionalInt(json, 'processPeakRssBytes'),
       nativeHeapBytesBefore: _optionalInt(json, 'nativeHeapBytesBefore'),
       nativeHeapBytesAfter: _optionalInt(json, 'nativeHeapBytesAfter'),
       thermalStatusBefore: _optionalInt(json, 'thermalStatusBefore'),
@@ -204,7 +210,7 @@ class ValidationRunTelemetry {
       other.cpuTimeMs == cpuTimeMs &&
       other.rssBytesBefore == rssBytesBefore &&
       other.rssBytesAfter == rssBytesAfter &&
-      other.maxRssBytes == maxRssBytes &&
+      other.processPeakRssBytes == processPeakRssBytes &&
       other.nativeHeapBytesBefore == nativeHeapBytesBefore &&
       other.nativeHeapBytesAfter == nativeHeapBytesAfter &&
       other.thermalStatusBefore == thermalStatusBefore &&
@@ -223,7 +229,7 @@ class ValidationRunTelemetry {
     cpuTimeMs,
     rssBytesBefore,
     rssBytesAfter,
-    maxRssBytes,
+    processPeakRssBytes,
     nativeHeapBytesBefore,
     nativeHeapBytesAfter,
     thermalStatusBefore,

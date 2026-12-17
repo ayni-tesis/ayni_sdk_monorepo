@@ -173,7 +173,11 @@ class ValidationBatchController {
           captureTrace: captureTrace,
         );
 
-        final telemetryBefore = await _telemetrySampler.sample();
+        final telemetryBefore = await _sampleTelemetrySafely();
+        if (_cancelRequested || await isCancelled()) {
+          await cancel();
+          break;
+        }
         final stopwatch = Stopwatch()..start();
         ConditionRunResult result;
         try {
@@ -211,11 +215,6 @@ class ValidationBatchController {
         if (phase == ValidationPhase.coldStart) {
           await _performanceTrace.finishColdStart();
         }
-        final telemetryAfter = await _telemetrySampler.sample();
-        final telemetry = ValidationRunTelemetry.fromSnapshots(
-          telemetryBefore,
-          telemetryAfter,
-        );
         final cancelledDuringRun = _cancelRequested || await isCancelled();
         if (cancelledDuringRun && !_cancelRequested) await cancel();
         if (cancelledDuringRun &&
@@ -230,6 +229,11 @@ class ValidationBatchController {
             tracePersistenceFailed: result.tracePersistenceFailed,
           );
         }
+        final telemetryAfter = await _sampleTelemetrySafely();
+        final telemetry = _buildTelemetrySafely(
+          telemetryBefore,
+          telemetryAfter,
+        );
         final pairing = _pairSegmentation(
           runner.condition,
           result,
@@ -577,6 +581,25 @@ class ValidationBatchController {
     if (runner == null || _cancelRequested) return;
     _cancelRequested = true;
     await runner.cancelActive();
+  }
+
+  Future<ValidationTelemetrySnapshot?> _sampleTelemetrySafely() async {
+    try {
+      return await _telemetrySampler.sample();
+    } on Object {
+      return null;
+    }
+  }
+
+  ValidationRunTelemetry? _buildTelemetrySafely(
+    ValidationTelemetrySnapshot? before,
+    ValidationTelemetrySnapshot? after,
+  ) {
+    try {
+      return ValidationRunTelemetry.fromSnapshots(before, after);
+    } on Object {
+      return null;
+    }
   }
 
   List<VerifiedDatasetCase> _casesFor(

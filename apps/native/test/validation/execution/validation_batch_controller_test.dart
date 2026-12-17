@@ -885,9 +885,147 @@ void main() {
 
         expect(snapshot, isNotNull);
         expect(snapshot!.rssBytes, isNonNegative);
-        expect(snapshot.maxRssBytes, isNonNegative);
+        expect(snapshot.processPeakRssBytes, isNonNegative);
         expect(snapshot.cpuTimeMs, isNull);
         expect(snapshot.nativeHeapBytes, isNull);
+      },
+    );
+
+    test(
+      'cancellation during pending pre-run telemetry stops without invoking runner',
+      () async {
+        final store = ValidationJsonlStore(
+          File(
+            '${directory.path}${Platform.pathSeparator}telemetry-cancel-pre.jsonl',
+          ),
+        );
+        final runner = _FakeRunner();
+        var cancelled = false;
+        final gate = Completer<void>();
+        final sampler = _CallbackTelemetrySampler(() async {
+          cancelled = true;
+          await gate.future;
+          return const ValidationTelemetrySnapshot(rssBytes: 100);
+        });
+        final controller = ValidationBatchController(
+          store: store,
+          metadata: _metadata,
+          telemetrySampler: sampler,
+        );
+
+        final future = controller.runPhase(
+          plan: plan,
+          pairRunId: 'pair-cancel-pre',
+          runner: runner,
+          dataset: dataset,
+          scenarioId: 'PERF-02-WARMUP',
+          phase: ValidationPhase.warmup,
+          isCancelled: () async => cancelled,
+          onRecord: (_) {},
+        );
+        await Future<void>.delayed(Duration.zero);
+        gate.complete();
+        final summary = await future;
+
+        expect(summary.attempted, 0);
+        expect(summary.stoppedByCancellation, isTrue);
+        expect(runner.calls, 0);
+        expect(await store.readAll(), isEmpty);
+      },
+    );
+
+    test(
+      'cancellation during pending post-run telemetry preserves completed success outcome',
+      () async {
+        final store = ValidationJsonlStore(
+          File(
+            '${directory.path}${Platform.pathSeparator}telemetry-cancel-post.jsonl',
+          ),
+        );
+        var cancelled = false;
+        var calls = 0;
+        final postGate = Completer<void>();
+        final sampler = _CallbackTelemetrySampler(() async {
+          calls++;
+          if (calls == 1) {
+            return const ValidationTelemetrySnapshot(rssBytes: 100);
+          }
+          cancelled = true;
+          await postGate.future;
+          return const ValidationTelemetrySnapshot(rssBytes: 200);
+        });
+        final controller = ValidationBatchController(
+          store: store,
+          metadata: _metadata,
+          telemetrySampler: sampler,
+        );
+
+        final future = controller.runPhase(
+          plan: plan,
+          pairRunId: 'pair-cancel-post',
+          runner: _FakeRunner(),
+          dataset: dataset,
+          scenarioId: 'PERF-02-WARMUP',
+          phase: ValidationPhase.warmup,
+          isCancelled: () async => cancelled,
+          onRecord: (_) {},
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        postGate.complete();
+        final summary = await future;
+
+        final records = await store.readAll();
+        expect(records, hasLength(1));
+        expect(records.single.outcome, ValidationRunOutcome.success);
+        expect(summary.successes, 1);
+        expect(summary.cancelled, 0);
+      },
+    );
+
+    test(
+      'telemetry errors at pre-run, post-run, or construction fall back safely and persist run',
+      () async {
+        final store = ValidationJsonlStore(
+          File(
+            '${directory.path}${Platform.pathSeparator}telemetry-errors.jsonl',
+          ),
+        );
+        var calls = 0;
+        final sampler = _CallbackTelemetrySampler(() async {
+          calls++;
+          if (calls == 1) throw StateError('pre-run failure');
+          if (calls == 2) {
+            return const ValidationTelemetrySnapshot(rssBytes: 512);
+          }
+          if (calls == 3) {
+            return const ValidationTelemetrySnapshot(nativeHeapBytes: -1);
+          }
+          throw StateError('post-run failure');
+        });
+        final controller = ValidationBatchController(
+          store: store,
+          metadata: _metadata,
+          telemetrySampler: sampler,
+        );
+
+        final summary = await controller.runPhase(
+          plan: plan,
+          pairRunId: 'pair-telemetry-errors',
+          runner: _FakeRunner(),
+          dataset: dataset,
+          scenarioId: 'PERF-02-WARMUP',
+          phase: ValidationPhase.warmup,
+          repetitionLimit: 2,
+          isCancelled: () async => false,
+          onRecord: (_) {},
+        );
+
+        expect(summary.attempted, 2);
+        expect(summary.successes, 2);
+        final records = await store.readAll();
+        expect(records, hasLength(2));
+        expect(records[0].telemetry?.rssBytesAfter, 512);
+        expect(records[1].telemetry, isNull);
       },
     );
   });
@@ -1320,7 +1458,7 @@ class _SequenceTelemetrySampler implements ValidationTelemetrySampler {
     return ValidationTelemetrySnapshot(
       cpuTimeMs: pairIndex * 100 + (isAfter ? 15 : 0),
       rssBytes: isAfter ? 2048 : 1024,
-      maxRssBytes: 4096,
+      processPeakRssBytes: 4096,
       nativeHeapBytes: isAfter ? 600 : 500,
       thermalStatus: isAfter ? 1 : 0,
       batteryTempTenthsC: 310,
@@ -1329,4 +1467,13 @@ class _SequenceTelemetrySampler implements ValidationTelemetrySampler {
       batteryPlugged: 0,
     );
   }
+}
+
+class _CallbackTelemetrySampler implements ValidationTelemetrySampler {
+  _CallbackTelemetrySampler(this._onSample);
+
+  final Future<ValidationTelemetrySnapshot?> Function() _onSample;
+
+  @override
+  Future<ValidationTelemetrySnapshot?> sample() => _onSample();
 }

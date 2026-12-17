@@ -327,7 +327,7 @@ void main() {
       cpuTimeMs: 18,
       rssBytesBefore: 4096,
       rssBytesAfter: 4608,
-      maxRssBytes: 5120,
+      processPeakRssBytes: 5120,
       thermalStatusBefore: 0,
       thermalStatusAfter: 1,
     );

@@ -21,13 +21,13 @@ class PlatformValidationTelemetrySampler
   @override
   Future<ValidationTelemetrySnapshot?> sample() async {
     int? rssBytes;
-    int? maxRssBytes;
+    int? processPeakRssBytes;
     try {
       rssBytes = ProcessInfo.currentRss;
-      maxRssBytes = ProcessInfo.maxRss;
+      processPeakRssBytes = ProcessInfo.maxRss;
     } on Object {
       rssBytes = null;
-      maxRssBytes = null;
+      processPeakRssBytes = null;
     }
 
     Map<String, Object?>? platformSample;
@@ -35,16 +35,14 @@ class PlatformValidationTelemetrySampler
       platformSample = await _channel.invokeMapMethod<String, Object?>(
         'sample',
       );
-    } on MissingPluginException {
-      platformSample = null;
-    } on PlatformException {
+    } on Object {
       platformSample = null;
     }
 
     return ValidationTelemetrySnapshot(
       cpuTimeMs: _asInt(platformSample?['cpuTimeMs']),
       rssBytes: rssBytes,
-      maxRssBytes: maxRssBytes,
+      processPeakRssBytes: processPeakRssBytes,
       nativeHeapBytes: _asInt(platformSample?['nativeHeapBytes']),
       thermalStatus: _asInt(platformSample?['thermalStatus']),
       batteryTempTenthsC: _asInt(platformSample?['batteryTempTenthsC']),
