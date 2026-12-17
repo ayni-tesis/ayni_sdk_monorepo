@@ -12,9 +12,9 @@ void main() {
 
     expect(
       pubspec.replaceAll('\r\n', '\n'),
-      matches(RegExp(r'^  ayni_sdk: 0\.4\.0$', multiLine: true)),
+      matches(RegExp(r'^  ayni_sdk: 0\.4\.1$', multiLine: true)),
     );
-    expect(validationSdkVersion, '0.4.0');
+    expect(validationSdkVersion, '0.4.1');
     expect(android, contains('compileSdk = 36'));
     expect(android, contains('minSdk = 26'));
   });

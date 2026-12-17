@@ -8,8 +8,10 @@ import '../data/dataset_bundle_loader.dart';
 import '../models/experiment_plan.dart';
 import '../models/validation_run_metadata.dart';
 import '../models/validation_run_record.dart';
+import '../models/validation_run_telemetry.dart';
 import '../storage/validation_jsonl_store.dart';
 import '../validation_performance_trace.dart';
+import '../validation_telemetry_sampler.dart';
 import 'validation_condition_runner.dart';
 import 'validation_segmentation.dart';
 
@@ -28,16 +30,20 @@ class ValidationBatchController {
     required ValidationRunMetadata metadata,
     Future<List<int>> Function(String path)? readBytes,
     ValidationPerformanceTrace? performanceTrace,
+    ValidationTelemetrySampler? telemetrySampler,
   }) : _store = store,
        _metadata = metadata,
        _readBytes = readBytes ?? _readFileBytes,
        _performanceTrace =
-           performanceTrace ?? const ValidationPerformanceTrace(enabled: false);
+           performanceTrace ?? const ValidationPerformanceTrace(enabled: false),
+       _telemetrySampler =
+           telemetrySampler ?? const PlatformValidationTelemetrySampler();
 
   final ValidationJsonlStore _store;
   final ValidationRunMetadata _metadata;
   final Future<List<int>> Function(String path) _readBytes;
   final ValidationPerformanceTrace _performanceTrace;
+  final ValidationTelemetrySampler _telemetrySampler;
   ValidationConditionRunner? _activeRunner;
 
   /// The zone value `runSuite` gives `runPhase` for one scenario: the control's
@@ -167,6 +173,11 @@ class ValidationBatchController {
           captureTrace: captureTrace,
         );
 
+        final telemetryBefore = await _sampleTelemetrySafely();
+        if (_cancelRequested || await isCancelled()) {
+          await cancel();
+          break;
+        }
         final stopwatch = Stopwatch()..start();
         ConditionRunResult result;
         try {
@@ -218,6 +229,11 @@ class ValidationBatchController {
             tracePersistenceFailed: result.tracePersistenceFailed,
           );
         }
+        final telemetryAfter = await _sampleTelemetrySafely();
+        final telemetry = _buildTelemetrySafely(
+          telemetryBefore,
+          telemetryAfter,
+        );
         final pairing = _pairSegmentation(
           runner.condition,
           result,
@@ -254,6 +270,7 @@ class ValidationBatchController {
           errorMessage: result.errorMessage,
           segmentationAgreement: pairing.agreement,
           segmentationAgreementUnavailable: pairing.unavailable,
+          telemetry: telemetry,
         );
         await _store.append(record);
         onRecord(record);
@@ -564,6 +581,25 @@ class ValidationBatchController {
     if (runner == null || _cancelRequested) return;
     _cancelRequested = true;
     await runner.cancelActive();
+  }
+
+  Future<ValidationTelemetrySnapshot?> _sampleTelemetrySafely() async {
+    try {
+      return await _telemetrySampler.sample();
+    } on Object {
+      return null;
+    }
+  }
+
+  ValidationRunTelemetry? _buildTelemetrySafely(
+    ValidationTelemetrySnapshot? before,
+    ValidationTelemetrySnapshot? after,
+  ) {
+    try {
+      return ValidationRunTelemetry.fromSnapshots(before, after);
+    } on Object {
+      return null;
+    }
   }
 
   List<VerifiedDatasetCase> _casesFor(

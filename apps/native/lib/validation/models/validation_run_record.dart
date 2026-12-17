@@ -3,6 +3,7 @@ import '../immutable_json.dart';
 
 import 'experiment_plan.dart';
 import 'validation_run_metadata.dart';
+import 'validation_run_telemetry.dart';
 
 enum ValidationCondition { control, treatment }
 
@@ -84,6 +85,7 @@ class ValidationRunRecord {
     this.errorMessage,
     this.segmentationAgreement,
     this.segmentationAgreementUnavailable,
+    this.telemetry,
     DateTime? recordedAtUtc,
   }) : modelArtifacts = List.unmodifiable(modelArtifacts),
        normalizedOutput = freezeJsonMap(normalizedOutput),
@@ -202,6 +204,7 @@ class ValidationRunRecord {
     'controlMissing',
     'invalid',
   };
+  final ValidationRunTelemetry? telemetry;
   final DateTime recordedAtUtc;
 
   Map<String, Object?> toJson() => {
@@ -235,6 +238,7 @@ class ValidationRunRecord {
       'segmentationAgreement': segmentationAgreement!.toJson(),
     if (segmentationAgreementUnavailable != null)
       'segmentationAgreementUnavailable': segmentationAgreementUnavailable,
+    if (telemetry != null) 'telemetry': telemetry!.toJson(),
     'recordedAtUtc': recordedAtUtc.toIso8601String(),
   };
 
@@ -268,7 +272,8 @@ class ValidationRunRecord {
     const keys = {...legacyKeys, 'modelArtifacts'};
     final actualKeys = json.keys.toSet()
       ..remove('segmentationAgreement')
-      ..remove('segmentationAgreementUnavailable');
+      ..remove('segmentationAgreementUnavailable')
+      ..remove('telemetry');
     final isLegacy =
         actualKeys.length == legacyKeys.length &&
         legacyKeys.containsAll(actualKeys);
@@ -337,6 +342,11 @@ class ValidationRunRecord {
           ? _asString(
               json['segmentationAgreementUnavailable'],
               'segmentationAgreementUnavailable',
+            )
+          : null,
+      telemetry: json.containsKey('telemetry')
+          ? ValidationRunTelemetry.fromJson(
+              _asObject(json['telemetry'], 'telemetry'),
             )
           : null,
       recordedAtUtc: DateTime.parse(

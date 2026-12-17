@@ -1,7 +1,14 @@
 package com.example.better_fullstack_app
 
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Debug
+import android.os.PowerManager
+import android.os.Process
 import android.os.Trace
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -91,5 +98,48 @@ class MainActivity : FlutterActivity() {
                     ),
                 )
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ayni_validation/telemetry")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "sample") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                result.success(sampleTelemetry())
+            }
+    }
+
+    private fun sampleTelemetry(): Map<String, Any?> {
+        val batteryIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val batteryTempTenthsC = if (batteryIntent != null &&
+            batteryIntent.hasExtra(BatteryManager.EXTRA_TEMPERATURE)
+        ) {
+            batteryIntent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
+        } else {
+            null
+        }
+        val batteryVoltageMv = batteryIntent
+            ?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)
+            ?.takeIf { it > 0 }
+        val batteryPlugged = batteryIntent
+            ?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)
+            ?.takeIf { it >= 0 }
+        val batteryManager = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        val batteryChargeMicroAh = batteryManager
+            ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+            ?.takeIf { it != Int.MIN_VALUE && it > 0 }
+        val thermalStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            (getSystemService(Context.POWER_SERVICE) as? PowerManager)?.currentThermalStatus
+        } else {
+            null
+        }
+        return mapOf(
+            "cpuTimeMs" to Process.getElapsedCpuTime(),
+            "nativeHeapBytes" to Debug.getNativeHeapAllocatedSize(),
+            "thermalStatus" to thermalStatus,
+            "batteryTempTenthsC" to batteryTempTenthsC,
+            "batteryVoltageMv" to batteryVoltageMv,
+            "batteryPlugged" to batteryPlugged,
+            "batteryChargeMicroAh" to batteryChargeMicroAh,
+        )
     }
 }

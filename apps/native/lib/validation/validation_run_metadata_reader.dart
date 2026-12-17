@@ -2,7 +2,7 @@ import 'package:flutter/services.dart';
 
 import 'models/validation_run_metadata.dart';
 
-const validationSdkVersion = '0.4.0';
+const validationSdkVersion = '0.4.1';
 
 class ValidationRunMetadataReader {
   const ValidationRunMetadataReader({

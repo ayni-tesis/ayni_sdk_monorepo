@@ -30,6 +30,6 @@ void main() {
     expect(packageStart, greaterThanOrEqualTo(0));
     expect(packageLines, contains('source: hosted'));
     expect(packageLines, contains('url: "https://pub.dev"'));
-    expect(packageLines, contains('version: "0.4.0"'));
+    expect(packageLines, contains('version: "0.4.1"'));
   });
 }
