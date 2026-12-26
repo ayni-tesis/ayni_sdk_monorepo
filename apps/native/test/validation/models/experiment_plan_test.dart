@@ -329,7 +329,7 @@ void main() {
           plan.resourceProfiles
               .where((profile) => profile.isPending)
               .map((profile) => profile.id),
-          containsAll(['S1', 'S2']),
+          ['S1'],
         );
         final runnable = plan.scenarios
             .where(
@@ -371,7 +371,7 @@ void main() {
           plan.resourceProfiles
               .where((profile) => profile.isPending)
               .map((profile) => profile.id),
-          ['S1', 'S2'],
+          ['S1'],
         );
       },
     );

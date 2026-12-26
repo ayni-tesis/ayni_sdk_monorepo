@@ -72,6 +72,11 @@ void main() {
       });
       final archiveFile = await writeArchive(zip);
 
+      if (Platform.isWindows) {
+        for (var i = 0; i < 30; i++) {
+          await install(archiveFile);
+        }
+      }
       final verified = await install(archiveFile);
 
       expect(verified.cases.map((item) => item.caseId), ['case-1', 'case-2']);

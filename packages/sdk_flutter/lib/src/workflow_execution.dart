@@ -70,8 +70,8 @@ enum WorkflowErrorCategory {
 
 /// The error [AyniSdk.run] throws when a workflow cannot be executed.
 ///
-/// No partial result is returned: the workflow either completes with a
-/// [WorkflowResult] or throws this error.
+/// A failed run never returns a [WorkflowResult]. See [partialOutputs] for
+/// models that completed before another model failed.
 class WorkflowError implements Exception {
   /// Creates an error of [category], optionally naming the node and the model
   /// version involved.
@@ -81,6 +81,7 @@ class WorkflowError implements Exception {
     this.category, {
     this.nodeId,
     this.modelVersionId,
+    this.partialOutputs = const {},
     this.trace,
     this.tracePersistenceFailed = false,
   });
@@ -95,6 +96,10 @@ class WorkflowError implements Exception {
   /// The model version involved in the failure, or `null` when no model is
   /// involved.
   final String? modelVersionId;
+
+  /// Completed models directly declared as output sources, keyed by node ID.
+  /// Only populated on model execution failure, never on cancellation.
+  final Map<String, WorkflowValue> partialOutputs;
 
   /// Sanitized local trace, when policy and caller context enabled capture.
   final WorkflowTrace? trace;
@@ -115,6 +120,7 @@ class WorkflowError implements Exception {
           category,
           nodeId: nodeId,
           modelVersionId: modelVersionId,
+          partialOutputs: partialOutputs,
           trace: value,
           tracePersistenceFailed: tracePersistenceFailed,
         );
@@ -132,6 +138,7 @@ class WorkflowResult {
     required this.workflowId,
     required this.workflowVersion,
     required this.outputs,
+    this.missingOutputSources = const {},
     this.usingOfflineCache = true,
     this.trace,
     this.tracePersistenceFailed = false,
@@ -152,6 +159,14 @@ class WorkflowResult {
   /// It is never empty: an execution that reaches no output throws
   /// [WorkflowErrorCategory.outputNotReached] instead.
   final Map<String, WorkflowValue> outputs;
+
+  /// Source node IDs absent from each partially populated output, keyed by
+  /// output name. A condition contributes once if either declared port matches.
+  /// Outputs on entirely skipped branches are excluded.
+  final Map<String, Set<String>> missingOutputSources;
+
+  /// Whether an emitted output received only some of its source nodes.
+  bool get isPartial => missingOutputSources.isNotEmpty;
 
   /// Whether the workflow ran from the resources stored on the device, which
   /// [AyniSdk.run] always does.
@@ -175,6 +190,7 @@ class WorkflowResult {
     workflowId: workflowId,
     workflowVersion: workflowVersion,
     outputs: outputs,
+    missingOutputSources: missingOutputSources,
     usingOfflineCache: usingOfflineCache,
     trace: value,
     tracePersistenceFailed: tracePersistenceFailed,
@@ -600,6 +616,7 @@ class WorkflowExecutor {
           if (n['type'] == 'input.image') n['id'] as String,
       };
       final outputs = <String, WorkflowValue>{};
+      final missingOutputSources = <String, Set<String>>{};
       var completed = 0;
       final recordedNodes = <String>{};
       while (ready.isNotEmpty) {
@@ -634,7 +651,23 @@ class WorkflowExecutor {
                   WorkflowErrorCategory.invalidWorkflow,
                   nodeId: id,
                 );
-              values[id] = await _infer(node, imageBytes, id, validatedInput);
+              try {
+                values[id] = await _infer(node, imageBytes, id, validatedInput);
+              } on WorkflowError catch (error) {
+                final partial = <String, WorkflowValue>{
+                  for (final source in outputSources)
+                    if (byId[source]?['type'] == 'model.tflite' &&
+                        values[source] is WorkflowValue)
+                      source: values[source] as WorkflowValue,
+                };
+                if (partial.isEmpty) rethrow;
+                throw WorkflowError(
+                  error.category,
+                  nodeId: error.nodeId,
+                  modelVersionId: error.modelVersionId,
+                  partialOutputs: Map.unmodifiable(partial),
+                );
+              }
             case 'condition':
               final source = values[node['sourceNodeId']];
               // A classification compares the label's score; a segmentation
@@ -686,7 +719,8 @@ class WorkflowExecutor {
               );
             case 'output':
               final resultValues = <WorkflowValue>[];
-              for (final source in _outputSourceDefinitions(node)) {
+              final sources = _outputSourceDefinitions(node);
+              for (final source in sources) {
                 final value = values[source['sourceNodeId']];
                 if (value is BooleanResult) {
                   if ((source['sourcePort'] == 'true') == value.value) {
@@ -702,7 +736,17 @@ class WorkflowExecutor {
                 }
               }
               if (resultValues.isNotEmpty) {
-                outputs[node['name'] as String] = resultValues.length == 1
+                final name = node['name'] as String;
+                if (resultValues.length < sources.length) {
+                  final missing = {
+                    for (final source in sources)
+                      source['sourceNodeId'] as String,
+                  }..removeAll(resultValues.map((value) => value.nodeId));
+                  if (missing.isNotEmpty) {
+                    missingOutputSources[name] = Set.unmodifiable(missing);
+                  }
+                }
+                outputs[name] = resultValues.length == 1
                     ? resultValues.single
                     : CombinedWorkflowResult(id, resultValues);
               }
@@ -831,6 +875,7 @@ class WorkflowExecutor {
         workflowId: workflowId,
         workflowVersion: workflowVersion,
         outputs: outputs,
+        missingOutputSources: Map.unmodifiable(missingOutputSources),
       );
     } on WorkflowError {
       recordFailedNode();
@@ -964,10 +1009,10 @@ class WorkflowExecutor {
           nodeId,
           labels[best],
           scores[best].toDouble(),
-          {
+          Map.unmodifiable({
             for (var i = 0; i < labels.length; i++)
               labels[i]: scores[i].toDouble(),
-          },
+          }),
         );
       }
       if (result['type'] == 'segmentation') {
@@ -1190,7 +1235,7 @@ class WorkflowExecutor {
           WorkflowErrorCategory.modelOutputInvalid,
           nodeId: nodeId,
         );
-      return DetectionResult(nodeId, detections);
+      return DetectionResult(nodeId, List.unmodifiable(detections));
     } on WorkflowError catch (error) {
       throw WorkflowError(
         error.category,
@@ -1294,21 +1339,30 @@ Float32List _prepareImageTensor(
       : decoded.convert(format: img.Format.uint8, withPalette: false);
   final resized = img.copyResize(uint8Image, width: width, height: height);
   final input = Float32List(width * height * channels);
+  double normalize(num value) => switch (normalization) {
+    'none' => value.toDouble(),
+    'zero_to_one' => value / 255,
+    'minus_one_to_one' => value / 127.5 - 1,
+    _ => throw const FormatException('Unsupported normalization.'),
+  };
+
+  if (channels != 1 && channels == resized.numChannels) {
+    final bytes = resized.toUint8List();
+    for (var i = 0; i < input.length; i++) {
+      input[i] = normalize(bytes[i]);
+    }
+    return input;
+  }
+
   var index = 0;
-  for (var y = 0; y < height; y++) {
-    for (var x = 0; x < width; x++) {
-      final pixel = resized.getPixel(x, y);
-      final values = [pixel.r, pixel.g, pixel.b, pixel.a];
-      for (var c = 0; c < channels; c++) {
-        var value = values[channels == 1 ? 0 : c].toDouble();
-        if (channels == 1) value = (pixel.r + pixel.g + pixel.b) / 3;
-        input[index++] = switch (normalization) {
-          'none' => value,
-          'zero_to_one' => value / 255,
-          'minus_one_to_one' => value / 127.5 - 1,
-          _ => throw const FormatException('Unsupported normalization.'),
-        };
-      }
+  for (final pixel in resized) {
+    if (channels == 1) {
+      input[index++] = normalize((pixel.r + pixel.g + pixel.b) / 3);
+    } else {
+      input[index++] = normalize(pixel.r);
+      input[index++] = normalize(pixel.g);
+      input[index++] = normalize(pixel.b);
+      if (channels == 4) input[index++] = normalize(pixel.a);
     }
   }
   return input;

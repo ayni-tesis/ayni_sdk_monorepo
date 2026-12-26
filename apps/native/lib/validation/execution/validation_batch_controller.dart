@@ -174,6 +174,9 @@ class ValidationBatchController {
         );
 
         final telemetryBefore = await _sampleTelemetrySafely();
+        const controlled = bool.fromEnvironment('S2_THERMAL_CONTROL');
+        final checkThermal = controlled && scenario.id == 'S2-PERF-02';
+        if (checkThermal) requireCoolDevice(telemetryBefore?.thermalStatus);
         if (_cancelRequested || await isCancelled()) {
           await cancel();
           break;
@@ -274,6 +277,7 @@ class ValidationBatchController {
         );
         await _store.append(record);
         onRecord(record);
+        if (checkThermal) requireCoolDevice(telemetryAfter?.thermalStatus);
         attempted++;
         switch (record.outcome) {
           case ValidationRunOutcome.success:
@@ -627,15 +631,16 @@ class ValidationBatchController {
         scenario.resourceProfileId ??
         plan.resourceProfiles.firstWhere((profile) => profile.isConfigured).id;
     final caseScenarioId =
-        scenario.phase == ValidationPhase.warmup ||
-            scenario.phase == ValidationPhase.coldStart
-        ? plan
-              .scenarioFor(
-                ValidationPhase.measured,
-                resourceProfileId: measuredProfileId,
-              )
-              .id
-        : scenario.id;
+        scenario.datasetScenarioId ??
+        (scenario.phase == ValidationPhase.warmup ||
+                scenario.phase == ValidationPhase.coldStart
+            ? plan
+                  .scenarioFor(
+                    ValidationPhase.measured,
+                    resourceProfileId: measuredProfileId,
+                  )
+                  .id
+            : scenario.id);
     final matching = dataset.cases
         .where((datasetCase) => datasetCase.scenario == caseScenarioId)
         .toList(growable: false);
@@ -739,6 +744,17 @@ class ValidationSuiteProgress {
   final ValidationCondition condition;
   final String? caseId;
   final int? repetition;
+}
+
+void requireCoolDevice(int? status) {
+  if (status != 0) {
+    throw ValidationBatchException(
+      'thermalControl',
+      status == null
+          ? 'Android no informó el estado térmico de S2.'
+          : 'Deja enfriar el teléfono y repite la corrida S2.',
+    );
+  }
 }
 
 class ValidationBatchException implements Exception {

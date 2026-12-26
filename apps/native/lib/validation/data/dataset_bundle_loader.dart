@@ -391,6 +391,23 @@ class DatasetBundleLoader {
     }
   }
 
+  // Windows can briefly deny directory renames just after a file is closed.
+  Future<void> _renameDirectory(Directory source, String target) async {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        await source.rename(target);
+        return;
+      } on FileSystemException catch (error) {
+        if (!Platform.isWindows ||
+            !const {5, 32}.contains(error.osError?.errorCode) ||
+            attempt >= 3) {
+          rethrow;
+        }
+        await Future<void>.delayed(Duration(milliseconds: 25 << attempt));
+      }
+    }
+  }
+
   Future<VerifiedDataset> _promote(
     Directory staging,
     List<({String scenario, String caseId, String path, String sha256})>
@@ -439,16 +456,16 @@ class DatasetBundleLoader {
 
       var movedExisting = false;
       if (await destination.exists()) {
-        await destination.rename(backup.path);
+        await _renameDirectory(destination, backup.path);
         movedExisting = true;
       }
       try {
-        await staging.rename(destination.path);
+        await _renameDirectory(staging, destination.path);
       } catch (_) {
         if (movedExisting &&
             await backup.exists() &&
             !await destination.exists()) {
-          await backup.rename(destination.path);
+          await _renameDirectory(backup, destination.path);
         }
         rethrow;
       }
@@ -484,7 +501,7 @@ class DatasetBundleLoader {
     } on Object {
       if (await staging.exists()) await staging.delete(recursive: true);
       if (await backup.exists() && !await destination.exists()) {
-        await backup.rename(destination.path);
+        await _renameDirectory(backup, destination.path);
       }
       throw const DatasetBundleException(
         DatasetBundleErrorCode.installationFailed,

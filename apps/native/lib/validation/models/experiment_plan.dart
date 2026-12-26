@@ -136,6 +136,7 @@ class ValidationScenario {
     required List<String> runLabels,
     required this.requiresExternalMeasurement,
     this.resourceProfileId,
+    this.datasetScenarioId,
   }) : blockSizes = List.unmodifiable(blockSizes),
        caseIds = List.unmodifiable(caseIds),
        runLabels = List.unmodifiable(runLabels);
@@ -148,6 +149,7 @@ class ValidationScenario {
   final List<String> runLabels;
   final bool requiresExternalMeasurement;
   final String? resourceProfileId;
+  final String? datasetScenarioId;
 
   factory ValidationScenario.fromJson(Map<String, Object?> json) {
     const requiredKeys = {
@@ -163,6 +165,7 @@ class ValidationScenario {
         json.keys.toSet().difference({
           ...requiredKeys,
           'resourceProfileId',
+          'datasetScenarioId',
         }).isNotEmpty) {
       throw const FormatException('scenario has missing or unknown fields.');
     }
@@ -227,6 +230,9 @@ class ValidationScenario {
 
     return ValidationScenario(
       id: _string(json['id'], 'scenario.id'),
+      datasetScenarioId: json.containsKey('datasetScenarioId')
+          ? _identifier(json['datasetScenarioId'], 'scenario.datasetScenarioId')
+          : null,
       phase: phase,
       repetitions: repetitions,
       blockSizes: blockSizes,
@@ -567,8 +573,7 @@ class ValidationModelOutputContract {
     });
     if (contract.resultType == ValidationResultType.boolean ||
         (contract.resultType == ValidationResultType.detection &&
-            (contract.scoreThreshold == null ||
-                contract.tensorIndices == null))) {
+            contract.scoreThreshold == null)) {
       throw const FormatException(
         'Model outputs must declare classification, segmentation or complete detection contracts.',
       );
@@ -652,15 +657,16 @@ class ValidationOutputContract {
     final scoreThreshold = json['scoreThreshold'];
     final rawTensorIndices = json['tensorIndices'];
     if (resultType == ValidationResultType.detection) {
-      if (json.containsKey('scoreThreshold') !=
-              json.containsKey('tensorIndices') ||
+      if ((json.containsKey('tensorIndices') && rawTensorIndices == null) ||
+          (json.containsKey('scoreThreshold') && scoreThreshold == null) ||
+          (rawTensorIndices != null && scoreThreshold == null) ||
           (scoreThreshold != null &&
               (scoreThreshold is! num ||
                   !scoreThreshold.isFinite ||
                   scoreThreshold < 0 ||
                   scoreThreshold > 1))) {
         throw const FormatException(
-          'Detection output thresholds and tensor indices must be declared together.',
+          'Detection tensor indices require a valid threshold.',
         );
       }
       const tensorRoles = {'boxes', 'classes', 'scores', 'count'};

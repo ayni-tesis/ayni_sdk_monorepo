@@ -199,15 +199,54 @@ class ValidationOutputNormalizer {
     );
   }
 
+  Map<String, int> _legacyDetectionIndices(List<ValidationTensor> tensors) {
+    const invalid = ValidationOutputException('detectionTensorsInvalid');
+    final boxes = tensors.indexWhere(
+      (tensor) =>
+          tensor.shape.length == 3 &&
+          tensor.shape.first == 1 &&
+          tensor.shape.last == 4,
+    );
+    if (boxes < 0) throw invalid;
+    final size = tensors[boxes].shape[1];
+    final vectors = [
+      for (final (i, tensor) in tensors.indexed)
+        if (tensor.shape.length == 2 &&
+            tensor.shape.first == 1 &&
+            tensor.shape.last == size)
+          i,
+    ];
+    if (vectors.length != 2) throw invalid;
+    bool isProbability(int i) =>
+        tensors[i].values.every((value) => value >= 0 && value <= 1);
+    // The legacy SDK selects the first probability vector. Two binary
+    // vectors cannot distinguish scores from class IDs safely.
+    final scores = vectors.firstWhere(
+      isProbability,
+      orElse: () => throw invalid,
+    );
+    final classes = vectors.firstWhere((i) => i != scores);
+    if (isProbability(classes) &&
+        tensors[scores].values.every((value) => value == 0 || value == 1)) {
+      throw invalid;
+    }
+    return {
+      'boxes': boxes,
+      'scores': scores,
+      'classes': classes,
+      'count': {0, 1, 2, 3}.difference({boxes, scores, classes}).single,
+    };
+  }
+
   Object? _detectionsFromTensors(
     List<ValidationTensor> tensors,
     ValidationOutputContract contract,
   ) {
-    final indices = contract.tensorIndices;
-    if (tensors.length != 4 ||
-        contract.scoreThreshold == null ||
-        indices == null ||
-        indices.keys.toSet().difference(const {
+    if (tensors.length != 4 || contract.scoreThreshold == null) {
+      throw const ValidationOutputException('detectionTensorsInvalid');
+    }
+    final indices = contract.tensorIndices ?? _legacyDetectionIndices(tensors);
+    if (indices.keys.toSet().difference(const {
           'boxes',
           'classes',
           'scores',
@@ -268,7 +307,10 @@ class ValidationOutputNormalizer {
     }
     final detections = <Map<String, Object?>>[];
     var invalidAboveThreshold = false;
-    for (var index = 0; index < count.toInt(); index++) {
+    final limit = contract.tensorIndices == null
+        ? candidateCount
+        : count.toInt();
+    for (var index = 0; index < limit; index++) {
       final score = scoresTensor.values[index];
       final labelIndex = classes[index].toInt();
       final yMin = boxes[index * 4];

@@ -84,6 +84,7 @@ class ConditionRunResult {
   );
 
   factory ConditionRunResult.failure({
+    Map<String, Object?> partialOutput = const {},
     required int durationMicros,
     required String modelVersionId,
     required String modelSha256,
@@ -99,7 +100,7 @@ class ConditionRunResult {
     modelVersionId: modelVersionId,
     modelSha256: modelSha256,
     modelArtifacts: modelArtifacts,
-    normalizedOutput: const {},
+    normalizedOutput: partialOutput,
     workflowVersionId: workflowVersionId,
     workflowVersion: workflowVersion,
     errorCode: errorCode,
@@ -174,6 +175,92 @@ void validateRequestDataset(
     throw const ValidationExecutionException(
       'datasetProfileMismatch',
       'El lote usa un dataset distinto del perfil verificado.',
+    );
+  }
+}
+
+/// The fixed S2 control reads names and the cutoff only during preparation.
+class S2Control {
+  S2Control(
+    this.classifier,
+    this.detector,
+    this.classification,
+    this.detection,
+    this.branches,
+    this.threshold,
+  );
+
+  final ValidationModelRequirement classifier, detector;
+  final ValidationOutputContract classification, detection;
+  final Map<bool, ValidationOutputContract> branches;
+  final double threshold;
+
+  static S2Control? prepare(
+    ValidationResourceProfile profile,
+    List<Map> nodes,
+  ) {
+    if (profile.id != 'S2') return null;
+    const mismatch = ValidationExecutionException(
+      'imperativeControlMismatch',
+      'El workflow no coincide con el control imperativo S2.',
+    );
+    final condition = nodes.where((n) => n['type'] == 'condition').singleOrNull;
+    final threshold = condition?['threshold'];
+    final models = {
+      for (final m in profile.modelRequirements)
+        m.modelOutputContract.resultType: m,
+    };
+    final classifier = models[ValidationResultType.classification];
+    final detector = models[ValidationResultType.detection];
+    if (profile.modelRequirements.length != 2 ||
+        classifier == null ||
+        detector == null ||
+        condition == null ||
+        condition['sourceNodeId'] != classifier.nodeId ||
+        condition['label'] != 'sana' ||
+        condition['operator'] != 'gte' ||
+        threshold is! num ||
+        !threshold.isFinite ||
+        threshold < 0 ||
+        threshold > 1) {
+      throw mismatch;
+    }
+
+    final branches = <bool, ValidationOutputContract>{};
+    final direct = <ValidationResultType, ValidationOutputContract>{};
+    for (final contract in profile.outputContract) {
+      final node = nodes.singleWhere(
+        (n) => n['type'] == 'output' && n['name'] == contract.name,
+      );
+      final sources = node['sources'] as List? ?? [node];
+      if (sources.isEmpty) throw mismatch;
+      for (final source in sources) {
+        final port = source['sourcePort'];
+        if (contract.resultType == ValidationResultType.boolean) {
+          if (source['sourceNodeId'] != condition['id'] ||
+              !{'true', 'false'}.contains(port) ||
+              branches.containsKey(port == 'true')) {
+            throw mismatch;
+          }
+          branches[port == 'true'] = contract;
+        } else {
+          if (port != 'result' ||
+              source['sourceNodeId'] != models[contract.resultType]?.nodeId ||
+              direct.containsKey(contract.resultType)) {
+            throw mismatch;
+          }
+          direct[contract.resultType] = contract;
+        }
+      }
+    }
+    if (branches.length != 2 || direct.length != 2) throw mismatch;
+    return S2Control(
+      classifier,
+      detector,
+      direct[ValidationResultType.classification]!,
+      direct[ValidationResultType.detection]!,
+      branches,
+      threshold.toDouble(),
     );
   }
 }

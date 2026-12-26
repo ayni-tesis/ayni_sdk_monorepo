@@ -1,23 +1,34 @@
 # App móvil de validación de Ayni
 
-`apps/native` es el arnés Android de la tesis. Usa `ayni_sdk` **0.4.0**, Android API 26 o posterior y CPU. En el APK selector, el operador ingresa la SDK Key y pulsa **Iniciar validación**. La app prepara los recursos de los perfiles listos, sincroniza cada workflow, verifica la suite completa y ejecuta las fases automáticas para integración directa y `ayni_sdk`.
+`apps/native` es el arnés Android de la tesis. La compilación 1.2.4+7 usa el SDK local de este repositorio (`0.4.2`), Android API 26 o posterior y CPU. En el APK selector, el operador ingresa la SDK Key y pulsa **Iniciar validación**. La app prepara los recursos de los perfiles listos, sincroniza cada workflow, verifica la suite completa y ejecuta las fases automáticas para integración directa y `ayni_sdk`.
 
 ## Antes de crear el APK
 
-El plan contiene cinco perfiles positivos: `INT-01` (Coffee EfficientNetB0 y BRACOL), `S1` (Coffee MobileNetV2 sobre el mismo BRACOL), `REU-01` (clasificador de tomate de diez etiquetas y PlantVillage), `S2` (workflow completo de café con clasificador, detector, condición `sana >= 0.8` y salidas tipadas) y `SEG-01` (segmentación semántica, ver abajo). `INT-01`, `REU-01` y `SEG-01` tienen sus versiones publicadas fijadas; `S1` y `S2` siguen `pending`. El botón **Iniciar validación** se habilita con que haya al menos un perfil listo: la suite ejecuta solo los perfiles listos y omite los `pending`. Un recurso ausente o inválido de un perfil listo bloquea la suite completa.
+El plan contiene cinco perfiles positivos: `INT-01` (Coffee EfficientNetB0 y BRACOL), `S1` (Coffee MobileNetV2 sobre el mismo BRACOL), `REU-01` (clasificador de tomate de diez etiquetas y PlantVillage), `S2` (workflow completo de café con clasificador, detector, condición `sana >= 0.8` y salidas tipadas) y `SEG-01` (segmentación semántica, ver abajo). `INT-01`, `REU-01`, `S2` y `SEG-01` tienen sus versiones publicadas fijadas; `S1` sigue `pending`. El botón **Iniciar validación** se habilita con que haya al menos un perfil listo: la suite ejecuta solo los perfiles listos y omite los `pending`. Un recurso ausente o inválido de un perfil listo bloquea la suite completa.
 
 Provisiona los perfiles en este orden:
 
 1. Confirma fuente, licencia y contrato de cada modelo; registra las versiones de los modelos y completa sus contratos de entrada y salida en el dashboard.
 2. Crea y publica cada workflow inmutable. Para S2, conserva el grafo completo de clasificador, detector, condición y todas las salidas declaradas; debe referenciar las mismas versiones de modelo que el modo directo.
 3. Registra una versión privada de cada dataset de prueba en **Datasets de validación**. El ZIP contiene `manifest.json` e imágenes; el manifiesto declara casos, escenario, rutas relativas y SHA-256 de cada imagen. Usa el partition `test` y declara la fuente y licencia que permiten distribuir las imágenes a los dispositivos.
-4. Para S2, filtra COCO a la muestra necesaria o consigue autorización explícita para redistribuir las imágenes en el bucket privado de R2. No incluyas imágenes de entrenamiento ni uses DeepLabV3 como caso positivo.
+4. S2 reutiliza los casos PERF-02 de BRACOL. El detector genérico permite comparar ejecución y latencia. Estas imágenes no evalúan su precisión en COCO.
 5. Solo después de publicar y verificar los recursos, reemplaza el perfil correspondiente en `assets/validation/experiment_plan.json` con los IDs reales y SHA-256 del dataset y de cada modelo, el ID/versión del workflow y sus contratos. No copies IDs de ejemplo del ZIP ni incluyas una SDK Key.
 6. Ejecuta `flutter test test/validation/models/experiment_plan_test.dart`, `flutter test`, `flutter analyze` y `flutter build apk --debug`; luego genera el APK selector siguiendo las instrucciones de abajo.
 
-La app conserva el dataset en almacenamiento privado. Lo descarga mediante el manifiesto autenticado y una URL temporal de R2; verifica el hash del ZIP, las rutas y los hashes de las imágenes antes de instalarlas. También verifica todos los modelos y la definición publicada de cada workflow. Antes de escribir JSONL, comprueba todos los perfiles listos, ambas condiciones y todas las imágenes seleccionadas; un recurso ausente o inválido bloquea la suite completa. Con el plan actual hay 9 filas de fase/escenario y 4 032 intentos por condición (8 064 en total) para `INT-01`, `REU-01` y `SEG-01`. Si los cinco perfiles llegan a estar listos, serían 15 filas, 6 720 intentos por condición y 13 440 en total. Tras medir, vuelve a sincronizar el SDK para intentar despachar las trazas autorizadas.
+La app conserva el dataset en almacenamiento privado. Lo descarga mediante el manifiesto autenticado y una URL temporal de R2; verifica el hash del ZIP, las rutas y los hashes de las imágenes antes de instalarlas. También verifica todos los modelos y la definición publicada de cada workflow. Antes de escribir JSONL, comprueba todos los perfiles listos, ambas condiciones y todas las imágenes seleccionadas; un recurso ausente o inválido bloquea la suite completa. Con el plan actual hay 12 filas de fase/escenario y 5 376 intentos por condición (10 752 en total) para `INT-01`, `REU-01`, `S2` y `SEG-01`. Si los cinco perfiles llegan a estar listos, serían 15 filas, 6 720 intentos por condición y 13 440 en total. Tras medir, vuelve a sincronizar el SDK para intentar despachar las trazas autorizadas.
 
 La URL de producción (`https://ayni-sdk-monorepo-server.vercel.app/`) está fijada en la app. La SDK Key se guarda con `flutter_secure_storage`; debe estar activa y corresponder a la aplicación. El APK no contiene la credencial.
+
+## Comparar S2 con control térmico
+
+El perfil recupera los identificadores, contratos y hashes del APK 1.2.3+6. La condición de control llama al clasificador y al detector de forma imperativa y evalúa el umbral de la definición publicada. El tratamiento ejecuta el grafo con el SDK. Ambos usan CPU y los mismos bytes. Una salida completa contiene Diagnóstico, Objetos y una sola rama de salud. Una lista de detecciones vacía es válida. Si falla el detector tras clasificar, la fila conserva la clasificación en `normalizedOutput` con `outcome: error`.
+
+1. Desde `apps/native`, ejecuta `flutter pub get` y `flutter build apk --release --dart-define=VALIDATION_CONDITION=selector --dart-define=S2_THERMAL_CONTROL=true`. Usa el mismo APK en los tres teléfonos.
+2. Fija el brillo, el modo de energía, la conexión al cargador y la temperatura ambiente. Registra esas condiciones y deja enfriar cada teléfono antes de iniciar la validación completa. Mantén la captura de trazas igual en ambas condiciones.
+3. La app consulta el estado térmico de Android antes y después de cada intento medido S2, fuera del cronómetro. Un valor ausente o distinto de cero interrumpe la corrida controlada. Conserva el archivo interrumpido por separado y reinicia con un identificador nuevo cuando el teléfono se enfríe. El estado cero indica ausencia de limitación térmica reportada, sin garantizar temperaturas idénticas.
+4. Exporta un JSONL por corrida completa y ejecuta `dart bin/check_s2.dart telefono.jsonl`. El informe empareja 300 repeticiones por entrada, verifica los recursos y separa todos los intentos de los pares con cuatro lecturas térmicas en cero. Para la comparación controlada exige `coolPairs = 300`. Los percentiles usan solo resultados completos. El indicador de 500 ms incluye el límite y conserva los errores en el denominador. `identicalCompleteJson` exige igualdad exacta del JSON serializado, incluido el orden de claves.
+
+En los archivos originales de 1.2.3+6, los resultados completos del SDK en hasta 500 ms fueron 293/300 en Galaxy A55 y 0/300 tanto en Redmi Note 14S como en Huawei JNY-LX2. Cada dispositivo tuvo 294 pares completos idénticos. Ninguno tuvo pares con control térmico verificable. Estas cifras corresponden a la campaña anterior.
 
 ## Perfil SEG-01: segmentación semántica
 
@@ -47,7 +58,7 @@ flutter run -d <id-android>
 
 El emulador sirve para una prueba funcional; para resultados de medición de la tesis usa los dispositivos físicos definidos en el Plan.
 
-La ejecución de desarrollo usa por defecto `VALIDATION_CONDITION=selector`. Ingresa la SDK Key y pulsa **Iniciar validación**. Los tres perfiles listos (`INT-01`, `REU-01` y `SEG-01`) se ejecutan para ambas condiciones; `S1` y `S2` se omiten mientras sigan `pending`. La inferencia corre localmente; la preparación y las sincronizaciones requieren conexión.
+La ejecución de desarrollo usa por defecto `VALIDATION_CONDITION=selector`. Ingresa la SDK Key y pulsa **Iniciar validación**. Los cuatro perfiles listos (`INT-01`, `REU-01`, `S2` y `SEG-01`) se ejecutan para ambas condiciones; `S1` se omite mientras siga `pending`. La inferencia corre localmente; la preparación y las sincronizaciones requieren conexión.
 
 ### Diagnóstico: “No se completó la acción”
 
@@ -139,12 +150,12 @@ La app aún no expone un ejecutor automático para F1–F6. F2–F5 necesitan un
 
 Cada intento se agrega y sincroniza a disco en `validation/runs.jsonl` dentro del directorio privado de documentos de la app. El registro incluye fase, escenario, pareja/repetición, caso, hashes, perfil de dispositivo (modelo, plataforma, versión de SO y API), versiones de la app y del SDK, backend CPU, duración, resultado normalizado, estado y si la captura de trazas estaba habilitada. Android excluye el almacenamiento privado de la app de copias en la nube y transferencias entre dispositivos. No incluye credenciales, imágenes, tensores, URL firmadas ni la traza SDK. Una fila de segmentación sí lleva la máscara en RLE (y su SHA-256): es un dato derivado de la imagen que solo vive en este JSONL local, nunca se envía al servidor y solo sale del teléfono con **Exportar JSONL**. La traza del SDK no incluye la máscara, solo `width`, `height`, `confidence` y `areaFractions`.
 
-Todas las filas nuevas, también las de `S1`, `S2`, `INT-01` y `REU-01`, llevan `sdkVersion` `0.4.0` en sus metadatos, porque la app ahora se compila con `ayni_sdk` 0.4.0. La campaña medida con 0.3.1 se distingue por ese campo: sus filas dicen `0.3.1`.
+El campo `sdkVersion` identifica esta compilación como `0.4.2`. Conserva también el commit y el hash del APK usado.
 
 ## Requisitos de validación
 
-- La app no importa APIs internas del SDK; depende del paquete hospedado `ayni_sdk: 0.4.0`.
-- El SDK 0.4.0 y el arnés admiten workflows de detección S2 con `tensorIndices` (desde 0.3.1) y de segmentación SEG-01 (desde 0.4.0). El perfil S2 sigue pendiente hasta registrar y verificar sus versiones de dataset, modelos y workflow en `experiment_plan.json`.
+- La app importa la API pública desde `../../packages/sdk_flutter` para evaluar los cambios locales.
+- El detector S2 usa el contrato histórico sin `tensorIndices`. El control rechaza los vectores ambiguos. Los contratos con índices explícitos conservan su validación.
 - La inferencia de cada lote no accede a la red. La preparación y las sincronizaciones se realizan automáticamente antes y después de las corridas.
 - La app no implementa la medición de arranque en frío, la desconexión de red del dispositivo ni la inyección de fallos del Plan; no sube el JSONL.
 - Las corridas físicas de SEG-01 quedan pendientes de instalación del APK y ejecución por el operador. F1–F6, PERF-01 y la validación de ground truth también permanecen fuera de la ejecución automática de SEG-01.

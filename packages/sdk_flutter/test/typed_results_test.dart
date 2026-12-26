@@ -573,6 +573,7 @@ void main() {
           'branches': {'true': 'Verdadero', 'false': 'Falso'},
         });
         nodes.add(detector);
+        final box = Float32List.fromList([0.1, 0.2, 0.8, 0.9]);
         (definition['connections'] as List).add({
           'sourceNodeId': 'input-1',
           'sourcePort': 'imagen',
@@ -598,10 +599,7 @@ void main() {
               ? (
                   error: null,
                   outputs: [
-                    (
-                      shape: [1, 1, 4],
-                      values: Float32List.fromList([0.1, 0.2, 0.8, 0.9]),
-                    ),
+                    (shape: [1, 1, 4], values: box),
                     (shape: [1, 1], values: Float32List.fromList([0.95])),
                     (shape: [1, 1], values: Float32List.fromList([0])),
                     (shape: [1], values: Float32List.fromList([1])),
@@ -630,6 +628,42 @@ void main() {
         expect(combined.values[3], isA<BooleanResult>());
         expect(combined.values[3].nodeId, 'condition-2');
         expect((combined.values[3] as BooleanResult).value, isFalse);
+        expect(result.isPartial, isFalse);
+
+        box[0] = -1;
+        try {
+          await client.run('workflow-1', pngBytes());
+          fail('Invalid detection must fail the run');
+        } on WorkflowError catch (error) {
+          expect(error.category, WorkflowErrorCategory.modelOutputInvalid);
+          expect(error.nodeId, 'model-2');
+          expect(error.partialOutputs.keys, ['model-1']);
+          final value = error.partialOutputs['model-1'] as ClassificationResult;
+          expect(value.label, 'gato');
+          expect(error.partialOutputs.clear, throwsUnsupportedError);
+          expect(value.confidences.clear, throwsUnsupportedError);
+        }
+        box[0] = 0.1;
+
+        final alternative = (output['sources'] as List).removeLast();
+        nodes.add({
+          'id': 'output-2',
+          'type': 'output',
+          'name': 'Alternativa',
+          'sources': [alternative],
+        });
+        await installWorkflowFiles(
+          storageDirectory: storageDirectory,
+          inventoryJson: jsonEncode(inventory),
+          workflowVersionId: 'workflow-version-1.0.0',
+          definitionJson: jsonEncode(definition),
+        );
+        final partial = await client.run('workflow-1', pngBytes());
+        expect(partial.isPartial, isTrue);
+        expect(partial.missingOutputSources, {
+          'Resultado': {'condition-2'},
+        });
+        expect(partial.outputs.keys, contains('Alternativa'));
 
         (definition['connections'] as List).removeWhere(
           (connection) => connection['targetNodeId'] == 'model-2',
@@ -971,6 +1005,11 @@ void main() {
         contract['width'] = 2;
         contract['height'] = 2;
         for (final bytes in images) {
+          final pixels = img.copyResize(
+            img.decodeImage(bytes)!,
+            width: 2,
+            height: 2,
+          );
           for (final channels in [1, 3, 4]) {
             for (final normalization in [
               'none',
@@ -995,6 +1034,24 @@ void main() {
                 );
               }
               expect(tensors, hasLength(2));
+              final expected = Float32List.fromList([
+                for (final pixel in pixels)
+                  for (final value
+                      in channels == 1
+                          ? [(pixel.r + pixel.g + pixel.b) / 3]
+                          : [
+                              pixel.r,
+                              pixel.g,
+                              pixel.b,
+                              if (channels == 4) pixel.a,
+                            ])
+                    switch (normalization) {
+                      'zero_to_one' => value / 255,
+                      'minus_one_to_one' => value / 127.5 - 1,
+                      _ => value.toDouble(),
+                    },
+              ]);
+              expect(tensors[0], equals(expected.buffer.asUint8List()));
               expect(
                 tensors[1],
                 equals(tensors[0]),
@@ -1464,6 +1521,7 @@ void main() {
         traceContext: traceContext,
       );
       final selectedName = expected ? 'Resultado' : 'No apto';
+      expect(result.isPartial, isFalse);
       expect(result.outputs.keys, {selectedName});
       expect((result.outputs[selectedName]! as BooleanResult).value, expected);
       final skippedNode = result.trace!.nodes.singleWhere(

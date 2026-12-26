@@ -1,3 +1,11 @@
+## 0.4.2 - 2026-12-26
+
+### Novedades
+
+- `WorkflowResult.isPartial` y `missingOutputSources` indican qué fuentes faltan en una salida emitida.
+- Si falla un modelo, `WorkflowError.partialOutputs` conserva los resultados de modelos ya ejecutados que alimentan directamente una salida. La ejecución sigue contando como fallida.
+- El preprocesamiento de imágenes evita crear una lista por píxel y lee directamente los bytes de las imágenes RGB y RGBA con canales coincidentes.
+
 ## 0.4.1 - 2026-11-04
 
 ### Novedades

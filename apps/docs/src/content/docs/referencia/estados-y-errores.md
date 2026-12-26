@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-Esta página describe `ayni_sdk` 0.4.1. Para diagnosticar un problema a
+Esta página describe `ayni_sdk` 0.4.2. Para diagnosticar un problema a
 partir de lo que ve tu app, sigue
 [Solucionar problemas de sincronización](/guias/solucionar-problemas-de-sincronizacion/).
 
@@ -73,6 +73,12 @@ el ID de la versión de modelo que falló (`dependencyName`).
 | `dependencyFailed` | Igual, en un dispositivo sin una versión válida de ese workflow. | No | No se pudo preparar `<nombre>`: `<modelo>`. |
 | `workflowUnavailable` | El servidor ya no entrega la versión de workflow que listó. | Sí | El workflow ya no está disponible. Se mantuvo la versión anterior. |
 | `workflowUnavailable` | Igual, en un dispositivo sin una versión anterior de ese workflow. | No | El workflow ya no está disponible. No se instaló ninguna versión. |
+
+## Resultados parciales
+
+Desde la versión 0.4.2, si una salida recibe solo parte de sus fuentes, `WorkflowResult.isPartial` vale `true`. Consulta `missingOutputSources` por nombre de salida para identificar los nodos ausentes. Una rama condicional inactiva por sí sola no indica un fallo.
+
+Cuando falla un modelo, `run()` lanza `WorkflowError`. Su mapa `partialOutputs` contiene los resultados ya disponibles de modelos que alimentan directamente una salida, identificados por ID de nodo. Por ejemplo, si el detector falla después de la clasificación, la app puede mostrar la clasificación como parcial. La ejecución cuenta como fallida.
 
 ## Evidencia para datasets
 

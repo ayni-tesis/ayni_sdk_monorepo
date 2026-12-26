@@ -6,15 +6,15 @@ import 'package:better_fullstack_app/validation/validation_run_metadata_reader.d
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('pins the hosted SDK and Android API floor for the thesis harness', () {
+  test('pins the local SDK and Android API floor for the thesis harness', () {
     final pubspec = File('pubspec.yaml').readAsStringSync();
     final android = File('android/app/build.gradle.kts').readAsStringSync();
 
     expect(
       pubspec.replaceAll('\r\n', '\n'),
-      matches(RegExp(r'^  ayni_sdk: 0\.4\.1$', multiLine: true)),
+      contains('  ayni_sdk:\n    path: ../../packages/sdk_flutter'),
     );
-    expect(validationSdkVersion, '0.4.1');
+    expect(validationSdkVersion, '0.4.2');
     expect(android, contains('compileSdk = 36'));
     expect(android, contains('minSdk = 26'));
   });

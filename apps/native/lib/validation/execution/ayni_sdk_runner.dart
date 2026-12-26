@@ -96,6 +96,7 @@ class AyniSdkValidationRunner implements ValidationConditionRunner {
   final String sdkVersion;
 
   bool _initialized = false;
+  S2Control? _s2;
   bool _workflowVerified = false;
   String? _activeExecutionId;
   bool _cancellationRequested = false;
@@ -163,6 +164,10 @@ class AyniSdkValidationRunner implements ValidationConditionRunner {
       _profile.treatmentWorkflowVersionId,
     );
     _verifyWorkflowDefinition(definition);
+    _s2 = S2Control.prepare(
+      _profile,
+      (definition['nodes'] as List).cast<Map>(),
+    );
     _workflowVerified = true;
   }
 
@@ -278,6 +283,7 @@ class AyniSdkValidationRunner implements ValidationConditionRunner {
         errorMessage: 'No se pudo preparar esta ejecución del SDK.',
       );
     }
+    WorkflowResult? completed;
     final stopwatch = Stopwatch()..start();
     try {
       _sdkRunActive = true;
@@ -290,6 +296,7 @@ class AyniSdkValidationRunner implements ValidationConditionRunner {
         },
         traceContext: traceContext,
       );
+      completed = result;
       tracePersistenceFailed = result.tracePersistenceFailed;
       final output = _normalizeAndVerifyResult(
         result,
@@ -327,6 +334,7 @@ class AyniSdkValidationRunner implements ValidationConditionRunner {
         modelArtifacts: _modelArtifacts,
         workflowVersionId: _profile.treatmentWorkflowVersionId,
         workflowVersion: _profile.treatmentWorkflowVersion,
+        partialOutput: _partialClassification(error.partialOutputs),
         errorCode: error.category.name,
         errorMessage:
             'El workflow local no pudo completarse (${error.category.name}).',
@@ -341,6 +349,10 @@ class AyniSdkValidationRunner implements ValidationConditionRunner {
         modelArtifacts: _modelArtifacts,
         workflowVersionId: _profile.treatmentWorkflowVersionId,
         workflowVersion: _profile.treatmentWorkflowVersion,
+        partialOutput:
+            error.code == 'detectionValuesInvalid' && completed != null
+            ? _partialClassification(completed.outputs)
+            : const {},
         errorCode: error.code,
         errorMessage: error.message,
         tracePersistenceFailed: tracePersistenceFailed,
@@ -419,6 +431,28 @@ class AyniSdkValidationRunner implements ValidationConditionRunner {
     }
   }
 
+  Map<String, Object?> _partialClassification(
+    Map<String, WorkflowValue> values,
+  ) {
+    final control = _s2;
+    if (control == null) return const {};
+    final value =
+        values[control.classifier.nodeId] ??
+        values[control.classification.name];
+    if (value is! ClassificationResult ||
+        value.nodeId != control.classifier.nodeId) {
+      return const {};
+    }
+    try {
+      return _outputNormalizer.normalizeSdk(
+        outputs: {control.classification.name: value},
+        contracts: [control.classification],
+      );
+    } on ValidationOutputException {
+      return const {};
+    }
+  }
+
   Map<String, Object?> _normalizeAndVerifyResult(
     WorkflowResult result, {
     bool deferSegmentationEncoding = false,
@@ -432,9 +466,45 @@ class AyniSdkValidationRunner implements ValidationConditionRunner {
       );
     }
     try {
+      final control = _s2;
+      var contracts = _profile.outputContract;
+      if (control != null) {
+        final value = result.outputs[control.classification.name];
+        if (value is! ClassificationResult ||
+            !value.confidences.containsKey('sana')) {
+          throw const ValidationOutputException('classificationLabelsMismatch');
+        }
+        final detection = result.outputs[control.detection.name];
+        if (detection is! DetectionResult ||
+            detection.detections.any(
+              (box) =>
+                  !control.detection.labels.contains(box.label) ||
+                  !box.confidence.isFinite ||
+                  box.confidence < control.detection.scoreThreshold! ||
+                  box.confidence > 1 ||
+                  !(0 <= box.xMin &&
+                      box.xMin < box.xMax &&
+                      box.xMax <= 1 &&
+                      0 <= box.yMin &&
+                      box.yMin < box.yMax &&
+                      box.yMax <= 1),
+            )) {
+          throw const ValidationExecutionException(
+            'detectionValuesInvalid',
+            'Falta la detección o contiene valores inválidos.',
+          );
+        }
+        final accepted = value.confidences['sana']! >= control.threshold;
+        final branch = control.branches[accepted]!;
+        final actual = result.outputs[branch.name];
+        if (actual is! BooleanResult || actual.value != accepted) {
+          throw const ValidationOutputException('conditionMismatch');
+        }
+        contracts = [control.classification, control.detection, branch];
+      }
       return _outputNormalizer.normalizeSdk(
         outputs: result.outputs,
-        contracts: _profile.outputContract,
+        contracts: contracts,
         deferSegmentationEncoding: deferSegmentationEncoding,
       );
     } on ValidationOutputException {
@@ -543,7 +613,8 @@ class AyniSdkValidationRunner implements ValidationConditionRunner {
     final contract = requirement.modelOutputContract;
     final keys = {'type', 'labels'};
     if (contract.resultType == ValidationResultType.detection) {
-      keys.addAll({'scoreThreshold', 'tensorIndices'});
+      keys.add('scoreThreshold');
+      if (contract.tensorIndices != null) keys.add('tensorIndices');
     }
     if (contract.resultType == ValidationResultType.segmentation) {
       keys.add('scoreType');
@@ -559,25 +630,23 @@ class AyniSdkValidationRunner implements ValidationConditionRunner {
       return raw['scoreType'] == contract.scoreType;
     }
     if (contract.resultType != ValidationResultType.detection) return true;
+    if (raw['scoreThreshold'] != contract.scoreThreshold) return false;
+    final expected = contract.tensorIndices;
+    if (expected == null) return _profile.id == 'S2';
     final indices = raw['tensorIndices'];
-    return raw['scoreThreshold'] == contract.scoreThreshold &&
-        indices is Map &&
-        indices.length == contract.tensorIndices!.length &&
-        contract.tensorIndices!.entries.every(
-          (entry) => indices[entry.key] == entry.value,
-        );
+    return indices is Map &&
+        indices.length == expected.length &&
+        expected.entries.every((entry) => indices[entry.key] == entry.value);
   }
 
   bool _matchesOutputType(Map node, ValidationOutputContract contract) {
-    if (contract.resultType != ValidationResultType.boolean) {
-      return node['resultType'] == contract.resultType.name;
-    }
-    if (node['resultType'] == 'boolean') return true;
+    if (node['resultType'] == contract.resultType.name) return true;
     final sources = node['sources'];
     return sources is List &&
         sources.isNotEmpty &&
         sources.every(
-          (source) => source is Map && source['resultType'] == 'boolean',
+          (source) =>
+              source is Map && source['resultType'] == contract.resultType.name,
         );
   }
 

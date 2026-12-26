@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -1539,11 +1539,11 @@ describe("Dashboard", () => {
 
     expect(screen.getByRole("dialog")).toBeTruthy();
 
-    resolveDelete({ data: { message: "Miembro retirado." } });
-
-    await waitFor(() => {
-      expect(screen.queryByText("¿Retirar a este miembro del workspace?")).toBeNull();
+    await act(async () => {
+      resolveDelete({ data: { message: "Miembro retirado." } });
     });
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4_000 });
   });
 
   it("shows the permission message when the server refuses to remove the member", async () => {

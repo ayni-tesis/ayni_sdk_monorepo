@@ -92,7 +92,7 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.textContaining('S1, S2'), findsOneWidget);
+    expect(find.textContaining('S1'), findsOneWidget);
     expect(_button(tester, 'run-validation').onPressed, isNotNull);
     await tester.tap(find.byKey(const ValueKey('run-validation')));
     await tester.pumpAndSettle();
@@ -102,12 +102,14 @@ void main() {
       'INT-01:treatment',
       'REU-01:control',
       'REU-01:treatment',
+      'S2:control',
+      'S2:treatment',
       'SEG-01:control',
       'SEG-01:treatment',
     ]);
     expect(runtime.runSuiteCalls, 1);
     expect(runtime.runCalls.any((call) => call.contains(':S1-')), isFalse);
-    expect(runtime.runCalls.any((call) => call.contains(':S2-')), isFalse);
+    expect(runtime.runCalls.any((call) => call.contains(':S2-')), isTrue);
     expect(runtime.runCalls.any((call) => call.contains(':REU-01-')), isTrue);
     expect(runtime.runCalls.any((call) => call.contains(':SEG-01-')), isTrue);
     await _scrollToFinder(tester, find.byKey(const ValueKey('status-text')));
@@ -126,13 +128,13 @@ void main() {
     await tester.pump();
 
     expect(_button(tester, 'quick-run-validation').onPressed, isNotNull);
-    expect(find.textContaining('1.614'), findsOneWidget);
+    expect(find.textContaining('2.152'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('quick-run-validation')));
     await tester.pumpAndSettle();
 
     expect(runtime.lastQuickRun, isTrue);
     expect(runtime.pairRunIds.single, startsWith('quick-'));
-    expect(runtime.lastSuiteRunCount, 1614);
+    expect(runtime.lastSuiteRunCount, 2152);
     await _scrollToFinder(tester, find.byKey(const ValueKey('status-text')));
     expect(find.textContaining('Prueba rápida terminada'), findsWidgets);
     await _scrollToFinder(tester, find.byKey(const ValueKey('share-jsonl')));

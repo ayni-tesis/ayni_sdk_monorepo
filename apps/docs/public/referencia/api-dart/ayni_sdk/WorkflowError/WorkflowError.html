@@ -24,7 +24,7 @@
 <header id="title">
   <span id="sidenav-left-toggle" class="material-symbols-outlined" role="button" tabindex="0">menu</span>
   <ol class="breadcrumbs gt-separated dark hidden-xs">
-    <li><a href="/">Ayni Docs</a></li><li><a href="../../index.html">ayni_sdk 0.4.1</a></li>
+    <li><a href="/">Ayni Docs</a></li><li><a href="../../index.html">ayni_sdk 0.4.2</a></li>
     <li><a href="../../ayni_sdk/">ayni_sdk.dart</a></li>
     <li><a href="../../ayni_sdk/WorkflowError-class.html">WorkflowError</a></li>
     <li class="self-crumb">WorkflowError.new const constructor</li>
@@ -57,6 +57,7 @@
       <span class="name ">WorkflowError</span>(<wbr><ol class="parameter-list"> <li><span class="parameter" id="param-category"><span class="type-annotation"><a href="../../ayni_sdk/WorkflowErrorCategory.html">WorkflowErrorCategory</a></span> <span class="parameter-name">category</span>, {</span></li>
 <li><span class="parameter" id="param-nodeId"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a>?</span> <span class="parameter-name">nodeId</span>, </span></li>
 <li><span class="parameter" id="param-modelVersionId"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a>?</span> <span class="parameter-name">modelVersionId</span>, </span></li>
+<li><span class="parameter" id="param-partialOutputs"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/Map-class.html">Map</a><span class="signature">&lt;<wbr><span class="type-parameter"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span>, <span class="type-parameter"><a href="../../ayni_sdk/WorkflowValue-class.html">WorkflowValue</a></span>&gt;</span></span> <span class="parameter-name">partialOutputs</span> = <span class="default-value">const {}</span>, </span></li>
 <li><span class="parameter" id="param-trace"><span class="type-annotation"><a href="../../ayni_sdk/WorkflowTrace-class.html">WorkflowTrace</a>?</span> <span class="parameter-name">trace</span>, </span></li>
 <li><span class="parameter" id="param-tracePersistenceFailed"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a></span> <span class="parameter-name">tracePersistenceFailed</span> = <span class="default-value">false</span>, </span></li>
 </ol>})
@@ -76,6 +77,7 @@ version involved.</p>
   this.category, {
   this.nodeId,
   this.modelVersionId,
+  this.partialOutputs = const {},
   this.trace,
   this.tracePersistenceFailed = false,
 });</code></pre>
@@ -106,7 +108,7 @@ version involved.</p>
 <footer>
   <span class="no-break">
     ayni_sdk
-      0.4.1
+      0.4.2
   </span>
   
 </footer>
