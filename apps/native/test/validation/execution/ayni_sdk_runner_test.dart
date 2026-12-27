@@ -195,6 +195,72 @@ void main() {
           sha256: 'd' * 64,
         ),
       ]);
+
+      sdk.outputs = {
+        ...sdk.outputs,
+        'objects': const DetectionResult('detector-node', [
+          Detection('coffee', 0.9, -0.1, 0.2, 0.8, 0.9),
+        ]),
+      };
+      final invalid = await runner.runCase(
+        _requestForProfile(Uint8List.fromList([9, 8, 7]), profile),
+      );
+      expect(invalid.outcome, ValidationRunOutcome.error);
+      expect(invalid.errorCode, 'detectionValuesInvalid');
+      expect(invalid.normalizedOutput, {
+        'classification': result.normalizedOutput['classification'],
+      });
+
+      sdk.runError = WorkflowError(
+        WorkflowErrorCategory.modelOutputInvalid,
+        nodeId: 'detector-node',
+        partialOutputs: {'classifier-node': sdk.outputs['classification']!},
+      );
+      final failed = await runner.runCase(
+        _requestForProfile(Uint8List.fromList([9, 8, 7]), profile),
+      );
+      expect(failed.outcome, ValidationRunOutcome.error);
+      expect(failed.errorCode, 'modelOutputInvalid');
+      expect(failed.normalizedOutput, {
+        'classification': result.normalizedOutput['classification'],
+      });
+    },
+  );
+
+  test(
+    'accepts legacy S2 only when both detection contracts omit tensor indices',
+    () async {
+      modelRepository.sha256ByVersion = {
+        'classifier-version': 'b' * 64,
+        'detector-version': 'd' * 64,
+      };
+      final profile = _multiProfile(legacy: true);
+      for (final legacy in [true, false]) {
+        runner = _makeRunner(
+          sdk: sdk,
+          modelRepository: modelRepository,
+          definitions: _FakeWorkflowDefinitionRepository(
+            _multiModelWorkflow(legacy: legacy),
+          ),
+          preferences: preferences,
+          storageDirectory: temporaryDirectory,
+          profile: profile,
+        );
+        if (legacy) {
+          await runner.prepare();
+        } else {
+          await expectLater(
+            runner.prepare(),
+            throwsA(
+              isA<ValidationExecutionException>().having(
+                (e) => e.code,
+                'code',
+                'workflowModelContractInvalid',
+              ),
+            ),
+          );
+        }
+      }
     },
   );
 
@@ -827,10 +893,7 @@ void main() {
 
       // The encoding takes 400 ms. Had it run before the stopwatch stopped,
       // the measured duration would include it.
-      expect(
-        (result.normalizedOutput['mask']! as Map)['encoded'],
-        isTrue,
-      );
+      expect((result.normalizedOutput['mask']! as Map)['encoded'], isTrue);
       expect(result.outcome, ValidationRunOutcome.success);
       expect(result.durationMicros, lessThan(200000));
     });
@@ -866,6 +929,7 @@ class _FakeAyniSdkClient implements AyniSdkClient {
   int clearTraceCalls = 0;
   bool failTraceClear = false;
   bool tracePersistenceFailed = false;
+  WorkflowError? runError;
   String workflowVersion = '1.0.0';
   Completer<void>? runBarrier;
   Completer<void>? runStarted;
@@ -914,6 +978,7 @@ class _FakeAyniSdkClient implements AyniSdkClient {
     if (cancelledExecutionIds.contains('execution-1')) {
       throw const WorkflowError(WorkflowErrorCategory.cancelled);
     }
+    if (runError != null) throw runError!;
     return WorkflowResult(
       executionId: 'execution-1',
       workflowId: 'workflow-1',
@@ -1116,70 +1181,74 @@ Map<String, Object?> _workflowDefinition({
   ],
 };
 
-ValidationResourceProfile _multiProfile() => ValidationResourceProfile.fromJson(
-  {
-    'id': 'coffee-s2',
-    'status': 'ready',
-    'datasetId': 'dataset-1',
-    'datasetVersionId': 'dataset-version-1',
-    'datasetPartition': 'test',
-    'datasetSha256': 'a' * 64,
-    'workflowId': 'workflow-1',
-    'workflowVersionId': 'workflow-version-1',
-    'workflowVersion': '1.0.0',
-    'modelRequirements': [
-      {
-        'nodeId': 'classifier-node',
-        'modelVersionId': 'classifier-version',
-        'sha256': 'b' * 64,
-        'inputContract': {
-          'width': 224,
-          'height': 224,
-          'channels': 3,
-          'normalization': 'zero_to_one',
-        },
-        'modelOutputContract': {
-          'type': 'classification',
-          'labels': ['sana', 'roya'],
-        },
+ValidationResourceProfile _multiProfile({
+  bool legacy = false,
+}) => ValidationResourceProfile.fromJson({
+  'id': 'S2',
+  'status': 'ready',
+  'datasetId': 'dataset-1',
+  'datasetVersionId': 'dataset-version-1',
+  'datasetPartition': 'test',
+  'datasetSha256': 'a' * 64,
+  'workflowId': 'workflow-1',
+  'workflowVersionId': 'workflow-version-1',
+  'workflowVersion': '1.0.0',
+  'modelRequirements': [
+    {
+      'nodeId': 'classifier-node',
+      'modelVersionId': 'classifier-version',
+      'sha256': 'b' * 64,
+      'inputContract': {
+        'width': 224,
+        'height': 224,
+        'channels': 3,
+        'normalization': 'zero_to_one',
       },
-      {
-        'nodeId': 'detector-node',
-        'modelVersionId': 'detector-version',
-        'sha256': 'd' * 64,
-        'inputContract': {
-          'width': 320,
-          'height': 320,
-          'channels': 3,
-          'normalization': 'zero_to_one',
-        },
-        'modelOutputContract': {
-          'type': 'detection',
-          'labels': ['coffee'],
-          'scoreThreshold': 0.5,
-          'tensorIndices': {'boxes': 0, 'classes': 1, 'scores': 2, 'count': 3},
-        },
-      },
-    ],
-    'outputContract': [
-      {
-        'name': 'classification',
-        'resultType': 'classification',
+      'modelOutputContract': {
+        'type': 'classification',
         'labels': ['sana', 'roya'],
       },
-      {
-        'name': 'objects',
-        'resultType': 'detection',
+    },
+    {
+      'nodeId': 'detector-node',
+      'modelVersionId': 'detector-version',
+      'sha256': 'd' * 64,
+      'inputContract': {
+        'width': 320,
+        'height': 320,
+        'channels': 3,
+        'normalization': 'zero_to_one',
+      },
+      'modelOutputContract': {
+        'type': 'detection',
         'labels': ['coffee'],
         'scoreThreshold': 0.5,
-        'tensorIndices': {'boxes': 0, 'classes': 1, 'scores': 2, 'count': 3},
+        if (!legacy)
+          'tensorIndices': {'boxes': 0, 'classes': 1, 'scores': 2, 'count': 3},
       },
-      {'name': 'accepted', 'resultType': 'boolean', 'labels': <String>[]},
-    ],
-  },
-);
+    },
+  ],
+  'outputContract': [
+    {
+      'name': 'classification',
+      'resultType': 'classification',
+      'labels': ['sana', 'roya'],
+    },
+    {
+      'name': 'objects',
+      'resultType': 'detection',
+      'labels': ['coffee'],
+      'scoreThreshold': 0.5,
+      if (!legacy)
+        'tensorIndices': {'boxes': 0, 'classes': 1, 'scores': 2, 'count': 3},
+    },
+    {'name': 'accepted', 'resultType': 'boolean', 'labels': <String>[]},
+    {'name': 'rejected', 'resultType': 'boolean', 'labels': <String>[]},
+  ],
+});
 
 Map<String, Object?> _multiModelWorkflow({
+  bool legacy = false,
   bool removeDetector = false,
   bool addUnexpectedModel = false,
   String detectorVersionId = 'detector-version',
@@ -1241,7 +1310,13 @@ Map<String, Object?> _multiModelWorkflow({
           'type': 'detection',
           'labels': ['coffee'],
           'scoreThreshold': 0.5,
-          'tensorIndices': {'boxes': 0, 'classes': 1, 'scores': 2, 'count': 3},
+          if (!legacy)
+            'tensorIndices': {
+              'boxes': 0,
+              'classes': 1,
+              'scores': 2,
+              'count': 3,
+            },
         },
       },
     },
@@ -1271,6 +1346,13 @@ Map<String, Object?> _multiModelWorkflow({
           'sourcePort': 'true',
           'resultType': 'boolean',
         },
+      ],
+    },
+    {
+      'id': 'rejected-output',
+      'type': 'output',
+      'name': 'rejected',
+      'sources': [
         {
           'sourceNodeId': 'condition-node',
           'sourcePort': 'false',

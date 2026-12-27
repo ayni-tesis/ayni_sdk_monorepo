@@ -90,6 +90,7 @@ class DirectTfliteRunner implements ValidationConditionRunner {
         sha256: requirement.sha256,
       ),
   ];
+  S2Control? _s2;
   bool _runActive = false;
   bool _cancelRequested = false;
 
@@ -110,6 +111,10 @@ class DirectTfliteRunner implements ValidationConditionRunner {
       _profile.workflowVersionId,
     );
     final graph = _validateWorkflow(definition);
+    final control = S2Control.prepare(
+      _profile,
+      (graph['nodes'] as List).cast<Map>(),
+    );
     final artifacts = <String, VerifiedModelArtifact>{};
     for (final requirement in _profile.modelRequirements) {
       final artifact = await _modelRepository.prepare(requirement);
@@ -127,6 +132,7 @@ class DirectTfliteRunner implements ValidationConditionRunner {
     }
     _artifacts = Map.unmodifiable(artifacts);
     _workflow = graph;
+    _s2 = control;
   }
 
   @override
@@ -161,11 +167,14 @@ class DirectTfliteRunner implements ValidationConditionRunner {
         errorMessage: error.message,
       );
     }
+    final partial = <String, Object?>{};
     final stopwatch = Stopwatch()..start();
     _runActive = true;
     _cancelRequested = false;
     try {
-      final output = await _executeWorkflow(workflow, request.inputBytes);
+      final output = _s2 != null
+          ? await _runImperativeS2(_s2!, request.inputBytes, partial)
+          : await _executeWorkflow(workflow, request.inputBytes);
       stopwatch.stop();
       if (_cancelRequested) {
         return ConditionRunResult.cancelled(
@@ -194,6 +203,7 @@ class DirectTfliteRunner implements ValidationConditionRunner {
         );
       }
       return ConditionRunResult.failure(
+        partialOutput: partial,
         durationMicros: stopwatch.elapsedMicroseconds,
         modelVersionId: primaryArtifact.modelVersionId,
         modelSha256: primaryArtifact.sha256,
@@ -204,6 +214,7 @@ class DirectTfliteRunner implements ValidationConditionRunner {
     } on ValidationOutputException catch (error) {
       stopwatch.stop();
       return ConditionRunResult.failure(
+        partialOutput: partial,
         durationMicros: stopwatch.elapsedMicroseconds,
         modelVersionId: primaryArtifact.modelVersionId,
         modelSha256: primaryArtifact.sha256,
@@ -215,6 +226,7 @@ class DirectTfliteRunner implements ValidationConditionRunner {
     } on Object {
       stopwatch.stop();
       return ConditionRunResult.failure(
+        partialOutput: partial,
         durationMicros: stopwatch.elapsedMicroseconds,
         modelVersionId: primaryArtifact.modelVersionId,
         modelSha256: primaryArtifact.sha256,
@@ -234,6 +246,58 @@ class DirectTfliteRunner implements ValidationConditionRunner {
   @override
   Future<void> cancelActive() async {
     if (_runActive) _cancelRequested = true;
+  }
+
+  Future<Map<String, Object?>> _runModel(
+    ValidationModelRequirement requirement,
+    Uint8List imageBytes,
+  ) async {
+    final artifact = _artifacts[requirement.nodeId]!;
+    final tensors = await _inferenceEngine.run(
+      modelFile: artifact.file,
+      imageBytes: imageBytes,
+      inputContract: requirement.inputContract,
+    );
+    if (_cancelRequested) {
+      throw const ValidationExecutionException(
+        'cancelled',
+        'La ejecución fue cancelada.',
+      );
+    }
+    final contract = requirement.modelOutputContract;
+    return _outputNormalizer.normalizeDirect(
+          tensors: tensors,
+          contracts: [
+            ValidationOutputContract(
+              name: 'result',
+              resultType: contract.resultType,
+              labels: contract.labels,
+              scoreThreshold: contract.scoreThreshold,
+              tensorIndices: contract.tensorIndices,
+              scoreType: contract.scoreType,
+            ),
+          ],
+          deferSegmentationEncoding: true,
+        )['result']!
+        as Map<String, Object?>;
+  }
+
+  // S2 measures two explicit calls, without interpreting the graph per image.
+  Future<Map<String, Object?>> _runImperativeS2(
+    S2Control control,
+    Uint8List imageBytes,
+    Map<String, Object?> partial,
+  ) async {
+    final classification = await _runModel(control.classifier, imageBytes);
+    partial[control.classification.name] = classification;
+    final detection = await _runModel(control.detector, imageBytes);
+    final scores = classification['confidences'] as Map;
+    final accepted = (scores['sana'] as num) >= control.threshold;
+    return {
+      ...partial,
+      control.detection.name: detection,
+      control.branches[accepted]!.name: {'type': 'boolean', 'value': accepted},
+    };
   }
 
   Future<Map<String, Object?>> _executeWorkflow(
@@ -316,33 +380,7 @@ class DirectTfliteRunner implements ValidationConditionRunner {
           final requirement = _profile.modelRequirements.singleWhere(
             (model) => model.nodeId == id,
           );
-          final artifact = _artifacts[id]!;
-          final tensors = await _inferenceEngine.run(
-            modelFile: artifact.file,
-            imageBytes: imageBytes,
-            inputContract: requirement.inputContract,
-          );
-          if (_cancelRequested) {
-            throw const ValidationExecutionException(
-              'cancelled',
-              'La ejecución fue cancelada.',
-            );
-          }
-          final contract = requirement.modelOutputContract;
-          values[id] = _outputNormalizer.normalizeDirect(
-            tensors: tensors,
-            contracts: [
-              ValidationOutputContract(
-                name: 'result',
-                resultType: contract.resultType,
-                labels: contract.labels,
-                scoreThreshold: contract.scoreThreshold,
-                tensorIndices: contract.tensorIndices,
-                scoreType: contract.scoreType,
-              ),
-            ],
-            deferSegmentationEncoding: true,
-          )['result'];
+          values[id] = await _runModel(requirement, imageBytes);
         case 'condition':
           final source = values[node['sourceNodeId']];
           final label = node['label'];

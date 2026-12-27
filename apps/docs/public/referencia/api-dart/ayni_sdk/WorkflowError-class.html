@@ -24,7 +24,7 @@
 <header id="title">
   <span id="sidenav-left-toggle" class="material-symbols-outlined" role="button" tabindex="0">menu</span>
   <ol class="breadcrumbs gt-separated dark hidden-xs">
-    <li><a href="/">Ayni Docs</a></li><li><a href="../index.html">ayni_sdk 0.4.1</a></li>
+    <li><a href="/">Ayni Docs</a></li><li><a href="../index.html">ayni_sdk 0.4.2</a></li>
     <li><a href="../ayni_sdk/">ayni_sdk.dart</a></li>
     <li class="self-crumb">WorkflowError class</li>
   </ol>
@@ -55,8 +55,8 @@
     
 <section class="desc markdown">
   <p>The error <a href="../ayni_sdk/AyniSdk/run.html">AyniSdk.run</a> throws when a workflow cannot be executed.</p>
-<p>No partial result is returned: the workflow either completes with a
-<a href="../ayni_sdk/WorkflowResult-class.html">WorkflowResult</a> or throws this error.</p>
+<p>A failed run never returns a <a href="../ayni_sdk/WorkflowResult-class.html">WorkflowResult</a>. See <a href="../ayni_sdk/WorkflowError/partialOutputs.html">partialOutputs</a> for
+models that completed before another model failed.</p>
 </section>
 
 
@@ -86,7 +86,7 @@
     <h2>Constructors</h2>
     <dl class="constructor-summary-list">
         <dt id="WorkflowError.new" class="callable">
-          <span class="name"><a href="../ayni_sdk/WorkflowError/WorkflowError.html">WorkflowError</a></span><span class="signature">(<span class="parameter" id="param-category"><span class="type-annotation"><a href="../ayni_sdk/WorkflowErrorCategory.html">WorkflowErrorCategory</a></span> <span class="parameter-name">category</span>, {</span><span class="parameter" id="param-nodeId"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a>?</span> <span class="parameter-name">nodeId</span>, </span><span class="parameter" id="param-modelVersionId"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a>?</span> <span class="parameter-name">modelVersionId</span>, </span><span class="parameter" id="param-trace"><span class="type-annotation"><a href="../ayni_sdk/WorkflowTrace-class.html">WorkflowTrace</a>?</span> <span class="parameter-name">trace</span>, </span><span class="parameter" id="param-tracePersistenceFailed"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a></span> <span class="parameter-name">tracePersistenceFailed</span> = <span class="default-value">false</span></span>})</span>
+          <span class="name"><a href="../ayni_sdk/WorkflowError/WorkflowError.html">WorkflowError</a></span><span class="signature">(<span class="parameter" id="param-category"><span class="type-annotation"><a href="../ayni_sdk/WorkflowErrorCategory.html">WorkflowErrorCategory</a></span> <span class="parameter-name">category</span>, {</span><span class="parameter" id="param-nodeId"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a>?</span> <span class="parameter-name">nodeId</span>, </span><span class="parameter" id="param-modelVersionId"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a>?</span> <span class="parameter-name">modelVersionId</span>, </span><span class="parameter" id="param-partialOutputs"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/Map-class.html">Map</a><span class="signature">&lt;<wbr><span class="type-parameter"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span>, <span class="type-parameter"><a href="../ayni_sdk/WorkflowValue-class.html">WorkflowValue</a></span>&gt;</span></span> <span class="parameter-name">partialOutputs</span> = <span class="default-value">const {}</span>, </span><span class="parameter" id="param-trace"><span class="type-annotation"><a href="../ayni_sdk/WorkflowTrace-class.html">WorkflowTrace</a>?</span> <span class="parameter-name">trace</span>, </span><span class="parameter" id="param-tracePersistenceFailed"><span class="type-annotation"><a href="https://api.flutter.dev/flutter/dart-core/bool-class.html">bool</a></span> <span class="parameter-name">tracePersistenceFailed</span> = <span class="default-value">false</span></span>})</span>
         </dt>
         <dd>
           Creates an error of <code>category</code>, optionally naming the node and the model
@@ -147,6 +147,19 @@ involved.
 <dd>
   The ID of the workflow node that failed, or <code>null</code> when the error does
 not come from a single node.
+  <div class="features"><span class="feature">final</span></div>
+
+</dd>
+
+        <dt id="partialOutputs" class="property">
+  <span class="name"><a href="../ayni_sdk/WorkflowError/partialOutputs.html">partialOutputs</a></span>
+  <span class="signature">&#8594; <a href="https://api.flutter.dev/flutter/dart-core/Map-class.html">Map</a><span class="signature">&lt;<wbr><span class="type-parameter"><a href="https://api.flutter.dev/flutter/dart-core/String-class.html">String</a></span>, <span class="type-parameter"><a href="../ayni_sdk/WorkflowValue-class.html">WorkflowValue</a></span>&gt;</span></span>
+  
+
+</dt>
+<dd>
+  Completed models directly declared as output sources, keyed by node ID.
+Only populated on model execution failure, never on cancellation.
   <div class="features"><span class="feature">final</span></div>
 
 </dd>
@@ -285,7 +298,7 @@ not come from a single node.
 <footer>
   <span class="no-break">
     ayni_sdk
-      0.4.1
+      0.4.2
   </span>
   
 </footer>

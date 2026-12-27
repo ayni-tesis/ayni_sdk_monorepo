@@ -689,7 +689,7 @@ describe("DatasetDetailView", () => {
 
   it("does not duplicate newly added evidence when loading later dataset pages", async () => {
     const user = userEvent.setup();
-    const existingItems = Array.from({ length: 55 }, (_, index) => ({
+    const existingItems = Array.from({ length: 3 }, (_, index) => ({
       ...item,
       id: `item-${index}`,
       evidenceId: `evidence-${index}`,
@@ -705,17 +705,17 @@ describe("DatasetDetailView", () => {
       evidenceId: "evidence-new",
       originalResult: { type: "classification" as const, label: "nueva", confidence: 0.9 },
     };
-    const updatedDataset = { ...dataset, evidenceCount: 56 };
+    const updatedDataset = { ...dataset, evidenceCount: 4 };
     let added = false;
     getMock.mockImplementation(async (url: string, options?: { params?: { offset?: number } }) => {
       if (url.endsWith("/available-evidence")) {
         return { data: { evidence: [evidence], nextOffset: null } };
       }
-      if (options?.params?.offset === 50) {
+      if (options?.params?.offset === 2) {
         return {
           data: {
             dataset: updatedDataset,
-            items: [...existingItems.slice(50), addedItem],
+            items: [...existingItems.slice(2), addedItem],
             nextItemOffset: null,
             filterOptions,
           },
@@ -723,9 +723,9 @@ describe("DatasetDetailView", () => {
       }
       return {
         data: {
-          dataset: added ? updatedDataset : { ...dataset, evidenceCount: 55 },
-          items: existingItems.slice(0, 50),
-          nextItemOffset: 50,
+          dataset: added ? updatedDataset : { ...dataset, evidenceCount: 3 },
+          items: existingItems.slice(0, 2),
+          nextItemOffset: 2,
           filterOptions,
         },
       };
@@ -754,9 +754,9 @@ describe("DatasetDetailView", () => {
     expect(screen.getAllByText("Predicción original: nueva (90%)")).toHaveLength(1);
     expect(getMock).toHaveBeenCalledWith(
       "/applications/app-1/datasets/dataset-1",
-      expect.objectContaining({ params: { offset: 50 } }),
+      expect.objectContaining({ params: { offset: 2 } }),
     );
-  }, 20_000);
+  });
 
   it("lets administrators retire a dataset item while preserving its source evidence", async () => {
     let removed = false;

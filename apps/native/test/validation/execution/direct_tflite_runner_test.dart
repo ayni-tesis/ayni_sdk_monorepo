@@ -181,6 +181,39 @@ void main() {
   });
 
   test(
+    'rejects a different S2 decision before measuring the imperative control',
+    () async {
+      final definition = _multiModelWorkflow();
+      final condition = (definition['nodes'] as List).cast<Map>().singleWhere(
+        (node) => node['type'] == 'condition',
+      );
+      condition['operator'] = 'lt';
+      final runner = DirectTfliteRunner(
+        profile: _multiProfile(),
+        modelRepository: _ModelRepository(
+          await _artifact(
+            temporaryDirectory,
+            modelVersionId: 'classifier-version',
+            sha256: 'b' * 64,
+            contract: _modelContract(labels: ['sana', 'roya']),
+          ),
+        ),
+        workflowDefinitions: _MemoryWorkflowDefinitionRepository(definition),
+      );
+      await expectLater(
+        runner.prepare(),
+        throwsA(
+          isA<ValidationExecutionException>().having(
+            (e) => e.code,
+            'code',
+            'imperativeControlMismatch',
+          ),
+        ),
+      );
+    },
+  );
+
+  test(
     'executes both model nodes, the condition, and every typed output',
     () async {
       final profile = _multiProfile();
@@ -279,6 +312,17 @@ void main() {
           ],
         },
         'accepted': {'type': 'boolean', 'value': true},
+      });
+
+      engine.outputsByModelVersion['detector-version']![0] = ValidationTensor(
+        shape: [1, 1, 4],
+        values: [-0.1, 0.2, 0.8, 0.9],
+      );
+      final failed = await runner.runCase(_request(Uint8List.fromList([1, 2])));
+      expect(failed.outcome, ValidationRunOutcome.error);
+      expect(failed.errorCode, 'detectionValuesInvalid');
+      expect(failed.normalizedOutput, {
+        'classification': result.normalizedOutput['classification'],
       });
     },
   );
@@ -778,10 +822,7 @@ void main() {
 
       // The encoding takes 400 ms. Had it run before the stopwatch stopped,
       // the measured duration would include it.
-      expect(
-        (result.normalizedOutput['mask']! as Map)['encoded'],
-        isTrue,
-      );
+      expect((result.normalizedOutput['mask']! as Map)['encoded'], isTrue);
       expect(result.outcome, ValidationRunOutcome.success);
       expect(result.durationMicros, lessThan(200000));
     });

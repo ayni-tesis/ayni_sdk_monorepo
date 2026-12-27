@@ -432,19 +432,22 @@ bool modelContractMatchesRequirement(
     }
     if (expected.resultType == ValidationResultType.detection) {
       if (output['scoreThreshold'] != expected.scoreThreshold ||
-          expected.tensorIndices == null) {
+          output.containsKey('tensorIndices') !=
+              (expected.tensorIndices != null)) {
         return false;
       }
-      final rawIndices = _asObject(
-        output['tensorIndices'],
-        'contract.output.tensorIndices',
-      );
-      const roles = {'boxes', 'classes', 'scores', 'count'};
-      _requireKeys(rawIndices, roles, 'contract.output.tensorIndices');
-      if (rawIndices.entries.any(
-        (entry) => entry.value != expected.tensorIndices![entry.key],
-      )) {
-        return false;
+      if (expected.tensorIndices != null) {
+        final rawIndices = _asObject(
+          output['tensorIndices'],
+          'contract.output.tensorIndices',
+        );
+        const roles = {'boxes', 'classes', 'scores', 'count'};
+        _requireKeys(rawIndices, roles, 'contract.output.tensorIndices');
+        if (rawIndices.entries.any(
+          (entry) => entry.value != expected.tensorIndices![entry.key],
+        )) {
+          return false;
+        }
       }
     }
     if (expected.resultType == ValidationResultType.segmentation &&
@@ -452,11 +455,11 @@ bool modelContractMatchesRequirement(
       return false;
     }
     final outputKeys = switch (type) {
-      'detection' => const {
+      'detection' => {
         'type',
         'labels',
         'scoreThreshold',
-        'tensorIndices',
+        if (expected.tensorIndices != null) 'tensorIndices',
       },
       'segmentation' => const {'type', 'labels', 'scoreType'},
       _ => const {'type', 'labels'},

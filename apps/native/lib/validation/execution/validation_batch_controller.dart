@@ -31,7 +31,9 @@ class ValidationBatchController {
     Future<List<int>> Function(String path)? readBytes,
     ValidationPerformanceTrace? performanceTrace,
     ValidationTelemetrySampler? telemetrySampler,
+    bool s2ThermalControl = const bool.fromEnvironment('S2_THERMAL_CONTROL'),
   }) : _store = store,
+       _s2ThermalControl = s2ThermalControl,
        _metadata = metadata,
        _readBytes = readBytes ?? _readFileBytes,
        _performanceTrace =
@@ -40,6 +42,7 @@ class ValidationBatchController {
            telemetrySampler ?? const PlatformValidationTelemetrySampler();
 
   final ValidationJsonlStore _store;
+  final bool _s2ThermalControl;
   final ValidationRunMetadata _metadata;
   final Future<List<int>> Function(String path) _readBytes;
   final ValidationPerformanceTrace _performanceTrace;
@@ -90,6 +93,7 @@ class ValidationBatchController {
       );
     }
     final scenario = scenarios.single;
+    final checkThermal = _s2ThermalControl && scenario.id == 'S2-PERF-02';
     final profile = _profileForScenario(plan, scenario);
     final coldStartLabelIndex = coldStartRunLabel == null
         ? -1
@@ -170,10 +174,11 @@ class ValidationBatchController {
           datasetSha256: dataset.zipSha256,
           inputBytes: bytes,
           inputSha256: inputHash,
-          captureTrace: captureTrace,
+          captureTrace: captureTrace && !checkThermal,
         );
 
         final telemetryBefore = await _sampleTelemetrySafely();
+        if (checkThermal) requireCoolDevice(telemetryBefore?.thermalStatus);
         if (_cancelRequested || await isCancelled()) {
           await cancel();
           break;
@@ -264,7 +269,7 @@ class ValidationBatchController {
           durationMicros: result.durationMicros,
           outcome: result.outcome,
           normalizedOutput: result.normalizedOutput,
-          traceCaptureEnabled: captureTrace,
+          traceCaptureEnabled: request.captureTrace,
           tracePersistenceFailed: result.tracePersistenceFailed,
           errorCode: result.errorCode,
           errorMessage: result.errorMessage,
@@ -274,6 +279,7 @@ class ValidationBatchController {
         );
         await _store.append(record);
         onRecord(record);
+        if (checkThermal) requireCoolDevice(telemetryAfter?.thermalStatus);
         attempted++;
         switch (record.outcome) {
           case ValidationRunOutcome.success:
@@ -627,15 +633,16 @@ class ValidationBatchController {
         scenario.resourceProfileId ??
         plan.resourceProfiles.firstWhere((profile) => profile.isConfigured).id;
     final caseScenarioId =
-        scenario.phase == ValidationPhase.warmup ||
-            scenario.phase == ValidationPhase.coldStart
-        ? plan
-              .scenarioFor(
-                ValidationPhase.measured,
-                resourceProfileId: measuredProfileId,
-              )
-              .id
-        : scenario.id;
+        scenario.datasetScenarioId ??
+        (scenario.phase == ValidationPhase.warmup ||
+                scenario.phase == ValidationPhase.coldStart
+            ? plan
+                  .scenarioFor(
+                    ValidationPhase.measured,
+                    resourceProfileId: measuredProfileId,
+                  )
+                  .id
+            : scenario.id);
     final matching = dataset.cases
         .where((datasetCase) => datasetCase.scenario == caseScenarioId)
         .toList(growable: false);
@@ -739,6 +746,17 @@ class ValidationSuiteProgress {
   final ValidationCondition condition;
   final String? caseId;
   final int? repetition;
+}
+
+void requireCoolDevice(int? status) {
+  if (status != 0) {
+    throw ValidationBatchException(
+      'thermalControl',
+      status == null
+          ? 'Android no informó el estado térmico de S2.'
+          : 'Deja enfriar el teléfono y repite la corrida S2.',
+    );
+  }
 }
 
 class ValidationBatchException implements Exception {

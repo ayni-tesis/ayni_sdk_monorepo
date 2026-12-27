@@ -118,6 +118,47 @@ void main() {
     expect(direct, sdk);
   });
 
+  test('legacy SSD uses every candidate and the first probability vector', () {
+    final legacy = ValidationOutputContract(
+      name: 'objects',
+      resultType: ValidationResultType.detection,
+      labels: ['coffee'],
+      scoreThreshold: 0.5,
+    );
+    final tensors = [
+      ValidationTensor(shape: [1, 2], values: [0.1, 0.9]),
+      ValidationTensor(shape: [1], values: [1]),
+      ValidationTensor(
+        shape: [1, 2, 4],
+        values: [0, 0, 1, 1, 0.2, 0.1, 0.8, 0.9],
+      ),
+      ValidationTensor(shape: [1, 2], values: [0, 0]),
+    ];
+    expect(
+      normalizer.normalizeDirect(tensors: tensors, contracts: [legacy]),
+      normalizer.normalizeSdk(
+        outputs: const {
+          'objects': DetectionResult('model-node', [
+            Detection('coffee', 0.9, 0.1, 0.2, 0.9, 0.8),
+          ]),
+        },
+        contracts: [legacy],
+      ),
+    );
+    tensors[0] = ValidationTensor(shape: [1, 2], values: [0, 1]);
+    expect(
+      normalizer.normalizeDirect(tensors: tensors, contracts: [legacy]),
+      normalizer.normalizeSdk(
+        outputs: const {
+          'objects': DetectionResult('model-node', [
+            Detection('coffee', 1, 0.1, 0.2, 0.9, 0.8),
+          ]),
+        },
+        contracts: [legacy],
+      ),
+    );
+  });
+
   test('rejects malformed direct tensors and SDK output type mismatches', () {
     expect(
       () => normalizer.normalizeDirect(
