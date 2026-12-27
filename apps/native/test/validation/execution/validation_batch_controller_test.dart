@@ -779,6 +779,36 @@ void main() {
 
   group('telemetry capture', () {
     test(
+      'controlled S2 suppresses authorized SDK traces during measurement',
+      () async {
+        final store = ValidationJsonlStore(File('${directory.path}/s2.jsonl'));
+        final controller = ValidationBatchController(
+          store: store,
+          metadata: _metadata,
+          telemetrySampler: _CallbackTelemetrySampler(
+            () async => const ValidationTelemetrySnapshot(thermalStatus: 0),
+          ),
+        );
+        final runner = _FakeRunner(runCondition: ValidationCondition.treatment);
+        await controller.runPhase(
+          plan: _allReadyPlan(plan, dataset),
+          pairRunId: 's2',
+          runner: runner,
+          dataset: dataset,
+          scenarioId: 'S2-PERF-02',
+          phase: ValidationPhase.measured,
+          repetitionLimit: 1,
+          captureTrace: true,
+          isCancelled: () async => false,
+          onRecord: (_) {},
+        );
+        const controlled = bool.fromEnvironment('S2_THERMAL_CONTROL');
+        expect(runner.lastCaptureTrace, !controlled);
+        expect((await store.readAll()).single.traceCaptureEnabled, !controlled);
+      },
+    );
+
+    test(
       'records telemetry in JSONL for full phase (quickRun=false)',
       () async {
         final store = ValidationJsonlStore(
@@ -819,63 +849,58 @@ void main() {
       },
     );
 
-    test(
-      'records telemetry in JSONL for suite with quickRun=true',
-      () async {
-        final suitePlan = await _segmentationPlan(dataset);
-        final store = ValidationJsonlStore(
-          File(
-            '${directory.path}${Platform.pathSeparator}telemetry-quick.jsonl',
-          ),
-        );
-        final sampler = _SequenceTelemetrySampler();
-        final controller = ValidationBatchController(
-          store: store,
-          metadata: _metadata,
-          telemetrySampler: sampler,
-        );
+    test('records telemetry in JSONL for suite with quickRun=true', () async {
+      final suitePlan = await _segmentationPlan(dataset);
+      final store = ValidationJsonlStore(
+        File('${directory.path}${Platform.pathSeparator}telemetry-quick.jsonl'),
+      );
+      final sampler = _SequenceTelemetrySampler();
+      final controller = ValidationBatchController(
+        store: store,
+        metadata: _metadata,
+        telemetrySampler: sampler,
+      );
 
-        final summary = await controller.runSuite(
-          plan: suitePlan,
-          pairRunId: 'pair-telemetry-quick',
-          datasetsByProfileId: {'SEG-01': dataset},
-          runnersByProfileId: {
-            'SEG-01': {
-              ValidationCondition.control: _SegmentationRunner(
-                ValidationCondition.control,
-                segmentation: false,
-              ),
-              ValidationCondition.treatment: _SegmentationRunner(
-                ValidationCondition.treatment,
-                segmentation: false,
-              ),
-            },
+      final summary = await controller.runSuite(
+        plan: suitePlan,
+        pairRunId: 'pair-telemetry-quick',
+        datasetsByProfileId: {'SEG-01': dataset},
+        runnersByProfileId: {
+          'SEG-01': {
+            ValidationCondition.control: _SegmentationRunner(
+              ValidationCondition.control,
+              segmentation: false,
+            ),
+            ValidationCondition.treatment: _SegmentationRunner(
+              ValidationCondition.treatment,
+              segmentation: false,
+            ),
           },
-          conditions: const [
-            ValidationCondition.control,
-            ValidationCondition.treatment,
-          ],
-          quickRun: true,
-          captureTrace: false,
-          isCancelled: () async => false,
-          onRecord: (_) {},
-          onProgress: (_) {},
-        );
+        },
+        conditions: const [
+          ValidationCondition.control,
+          ValidationCondition.treatment,
+        ],
+        quickRun: true,
+        captureTrace: false,
+        isCancelled: () async => false,
+        onRecord: (_) {},
+        onProgress: (_) {},
+      );
 
-        final records = await store.readAll();
-        expect(records, hasLength(summary.attempted));
-        expect(sampler.calls, summary.attempted * 2);
-        for (final record in records) {
-          expect(record.telemetry, isNotNull);
-          expect(record.telemetry!.cpuTimeMs, 15);
-          expect(record.telemetry!.rssBytesBefore, isPositive);
-          expect(record.telemetry!.rssBytesAfter, isPositive);
-          expect(record.telemetry!.thermalStatusBefore, 0);
-          expect(record.telemetry!.thermalStatusAfter, 1);
-        }
-        expect(await store.file.readAsString(), contains('"telemetry":'));
-      },
-    );
+      final records = await store.readAll();
+      expect(records, hasLength(summary.attempted));
+      expect(sampler.calls, summary.attempted * 2);
+      for (final record in records) {
+        expect(record.telemetry, isNotNull);
+        expect(record.telemetry!.cpuTimeMs, 15);
+        expect(record.telemetry!.rssBytesBefore, isPositive);
+        expect(record.telemetry!.rssBytesAfter, isPositive);
+        expect(record.telemetry!.thermalStatusBefore, 0);
+        expect(record.telemetry!.thermalStatusAfter, 1);
+      }
+      expect(await store.file.readAsString(), contains('"telemetry":'));
+    });
 
     test(
       'PlatformValidationTelemetrySampler falls back to Dart RSS when MethodChannel is missing',
@@ -1099,6 +1124,7 @@ class _FakeRunner implements ValidationConditionRunner {
   final Completer<void> started = Completer<void>();
   Future<void> Function()? beforeRun;
   final caseIds = <String>[];
+  bool? lastCaptureTrace;
 
   @override
   ValidationCondition get condition => runCondition;
@@ -1110,10 +1136,17 @@ class _FakeRunner implements ValidationConditionRunner {
   Future<ConditionRunResult> runCase(ValidationRunRequest request) async {
     calls++;
     caseIds.add(request.caseId);
+    lastCaptureTrace = request.captureTrace;
     await beforeRun?.call();
     if (!started.isCompleted) started.complete();
     if (barrier != null) await barrier!.future;
     return ConditionRunResult.success(
+      workflowVersionId: condition == ValidationCondition.treatment
+          ? 'workflow-version-S2'
+          : null,
+      workflowVersion: condition == ValidationCondition.treatment
+          ? '1.0.0'
+          : null,
       durationMicros: 8,
       modelVersionId: 'model-version-1',
       modelSha256: 'c' * 64,

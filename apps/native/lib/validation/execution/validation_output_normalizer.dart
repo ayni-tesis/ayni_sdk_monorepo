@@ -219,17 +219,12 @@ class ValidationOutputNormalizer {
     if (vectors.length != 2) throw invalid;
     bool isProbability(int i) =>
         tensors[i].values.every((value) => value >= 0 && value <= 1);
-    // The legacy SDK selects the first probability vector. Two binary
-    // vectors cannot distinguish scores from class IDs safely.
+    // Match the legacy SDK's tensor order even when both vectors are binary.
     final scores = vectors.firstWhere(
       isProbability,
       orElse: () => throw invalid,
     );
     final classes = vectors.firstWhere((i) => i != scores);
-    if (isProbability(classes) &&
-        tensors[scores].values.every((value) => value == 0 || value == 1)) {
-      throw invalid;
-    }
     return {
       'boxes': boxes,
       'scores': scores,

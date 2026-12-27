@@ -90,6 +90,8 @@ class ValidationBatchController {
       );
     }
     final scenario = scenarios.single;
+    const controlled = bool.fromEnvironment('S2_THERMAL_CONTROL');
+    final checkThermal = controlled && scenario.id == 'S2-PERF-02';
     final profile = _profileForScenario(plan, scenario);
     final coldStartLabelIndex = coldStartRunLabel == null
         ? -1
@@ -170,12 +172,10 @@ class ValidationBatchController {
           datasetSha256: dataset.zipSha256,
           inputBytes: bytes,
           inputSha256: inputHash,
-          captureTrace: captureTrace,
+          captureTrace: captureTrace && !checkThermal,
         );
 
         final telemetryBefore = await _sampleTelemetrySafely();
-        const controlled = bool.fromEnvironment('S2_THERMAL_CONTROL');
-        final checkThermal = controlled && scenario.id == 'S2-PERF-02';
         if (checkThermal) requireCoolDevice(telemetryBefore?.thermalStatus);
         if (_cancelRequested || await isCancelled()) {
           await cancel();
@@ -267,7 +267,7 @@ class ValidationBatchController {
           durationMicros: result.durationMicros,
           outcome: result.outcome,
           normalizedOutput: result.normalizedOutput,
-          traceCaptureEnabled: captureTrace,
+          traceCaptureEnabled: request.captureTrace,
           tracePersistenceFailed: result.tracePersistenceFailed,
           errorCode: result.errorCode,
           errorMessage: result.errorMessage,

@@ -118,7 +118,7 @@ void main() {
     expect(direct, sdk);
   });
 
-  test('legacy SSD uses every candidate and rejects ambiguous vectors', () {
+  test('legacy SSD uses every candidate and the first probability vector', () {
     final legacy = ValidationOutputContract(
       name: 'objects',
       resultType: ValidationResultType.detection,
@@ -147,8 +147,15 @@ void main() {
     );
     tensors[0] = ValidationTensor(shape: [1, 2], values: [0, 1]);
     expect(
-      () => normalizer.normalizeDirect(tensors: tensors, contracts: [legacy]),
-      throwsA(isA<ValidationOutputException>()),
+      normalizer.normalizeDirect(tensors: tensors, contracts: [legacy]),
+      normalizer.normalizeSdk(
+        outputs: const {
+          'objects': DetectionResult('model-node', [
+            Detection('coffee', 1, 0.1, 0.2, 0.9, 0.8),
+          ]),
+        },
+        contracts: [legacy],
+      ),
     );
   });
 
