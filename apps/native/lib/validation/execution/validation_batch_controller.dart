@@ -31,7 +31,9 @@ class ValidationBatchController {
     Future<List<int>> Function(String path)? readBytes,
     ValidationPerformanceTrace? performanceTrace,
     ValidationTelemetrySampler? telemetrySampler,
+    bool s2ThermalControl = const bool.fromEnvironment('S2_THERMAL_CONTROL'),
   }) : _store = store,
+       _s2ThermalControl = s2ThermalControl,
        _metadata = metadata,
        _readBytes = readBytes ?? _readFileBytes,
        _performanceTrace =
@@ -40,6 +42,7 @@ class ValidationBatchController {
            telemetrySampler ?? const PlatformValidationTelemetrySampler();
 
   final ValidationJsonlStore _store;
+  final bool _s2ThermalControl;
   final ValidationRunMetadata _metadata;
   final Future<List<int>> Function(String path) _readBytes;
   final ValidationPerformanceTrace _performanceTrace;
@@ -90,8 +93,7 @@ class ValidationBatchController {
       );
     }
     final scenario = scenarios.single;
-    const controlled = bool.fromEnvironment('S2_THERMAL_CONTROL');
-    final checkThermal = controlled && scenario.id == 'S2-PERF-02';
+    final checkThermal = _s2ThermalControl && scenario.id == 'S2-PERF-02';
     final profile = _profileForScenario(plan, scenario);
     final coldStartLabelIndex = coldStartRunLabel == null
         ? -1

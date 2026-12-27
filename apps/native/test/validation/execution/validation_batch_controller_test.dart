@@ -778,35 +778,44 @@ void main() {
   });
 
   group('telemetry capture', () {
-    test(
-      'controlled S2 suppresses authorized SDK traces during measurement',
-      () async {
-        final store = ValidationJsonlStore(File('${directory.path}/s2.jsonl'));
-        final controller = ValidationBatchController(
-          store: store,
-          metadata: _metadata,
-          telemetrySampler: _CallbackTelemetrySampler(
-            () async => const ValidationTelemetrySnapshot(thermalStatus: 0),
-          ),
-        );
-        final runner = _FakeRunner(runCondition: ValidationCondition.treatment);
-        await controller.runPhase(
-          plan: _allReadyPlan(plan, dataset),
-          pairRunId: 's2',
-          runner: runner,
-          dataset: dataset,
-          scenarioId: 'S2-PERF-02',
-          phase: ValidationPhase.measured,
-          repetitionLimit: 1,
-          captureTrace: true,
-          isCancelled: () async => false,
-          onRecord: (_) {},
-        );
-        const controlled = bool.fromEnvironment('S2_THERMAL_CONTROL');
-        expect(runner.lastCaptureTrace, !controlled);
-        expect((await store.readAll()).single.traceCaptureEnabled, !controlled);
-      },
-    );
+    for (final (controlled, expectedTrace) in [(true, false), (false, true)]) {
+      test(
+        'S2 thermal control=$controlled sends and records captureTrace=$expectedTrace',
+        () async {
+          final store = ValidationJsonlStore(
+            File('${directory.path}/s2.jsonl'),
+          );
+          final controller = ValidationBatchController(
+            store: store,
+            s2ThermalControl: controlled,
+            metadata: _metadata,
+            telemetrySampler: _CallbackTelemetrySampler(
+              () async => const ValidationTelemetrySnapshot(thermalStatus: 0),
+            ),
+          );
+          final runner = _FakeRunner(
+            runCondition: ValidationCondition.treatment,
+          );
+          await controller.runPhase(
+            plan: _allReadyPlan(plan, dataset),
+            pairRunId: 's2',
+            runner: runner,
+            dataset: dataset,
+            scenarioId: 'S2-PERF-02',
+            phase: ValidationPhase.measured,
+            repetitionLimit: 1,
+            captureTrace: true,
+            isCancelled: () async => false,
+            onRecord: (_) {},
+          );
+          expect(runner.lastCaptureTrace, expectedTrace);
+          expect(
+            (await store.readAll()).single.traceCaptureEnabled,
+            expectedTrace,
+          );
+        },
+      );
+    }
 
     test(
       'records telemetry in JSONL for full phase (quickRun=false)',
